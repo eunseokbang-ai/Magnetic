@@ -310,6 +310,17 @@ async def upload_iaga2002(project_id: str, file: UploadFile = File(...)):
     return project.preview_intermagnet_text(text)
 
 
+@app.post("/api/projects/{project_id}/base/observatory-files/upload")
+async def upload_observatory_files(project_id: str, files: list[UploadFile] = File(...)):
+    """A whole folder of observatory files the user downloaded (one
+    IAGA-2002 file per day, e.g. the Cheongyang cyg20261103pmin.min) as
+    the base station, applied at once. Files in the folder that are not
+    observatory data are passed over and named in the summary."""
+    project = store.get(project_id)
+    texts = [(f.filename or "", (await f.read()).decode("utf-8", errors="replace")) for f in files]
+    return project.load_observatory_files(texts)
+
+
 def _resolve_requested_dates(project, start_str: str | None, end_str: str | None, max_days: int = 31) -> list[date]:
     """Either an explicit [start_date, end_date] override, or (when both
     are omitted) the project's own distinct drone survey flight dates -

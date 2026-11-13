@@ -45,6 +45,7 @@ from magcore.diurnal import apply_diurnal_correction
 from magcore.filters import lowpass_filter, moving_average_filter, notch_filter, savgol_filter_1d
 from magcore.gridding import GridResult
 from magcore.igrf import compute_igrf_total_field, mean_inclination_declination
+from magcore.intermagnet import haversine_km
 from magcore.inversion import InversionResult
 from magcore.leveling import HeadingLevelingResult, apply_heading_correction, compute_heading_correction
 from magcore.line_overlap import resolve_line_overlaps
@@ -434,14 +435,43 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
         if self.base_raw is None:
             return {}
         b = self.base_raw
+        source = self.base_source
+        if source is not None and source.get("lat") is not None and source.get("lon") is not None:
+            centroid = self._survey_centroid()
+            if centroid is not None:
+                source = {**source, "distance_from_survey_km": haversine_km(centroid[0], centroid[1], source["lat"], source["lon"])}
         return {
             "n_points": len(b),
             "time_range": [b["timestamp"].min().isoformat(), b["timestamp"].max().isoformat()],
             "mag_range": [float(b["mag"].min()), float(b["mag"].max())],
             "n_duplicate_timestamps_removed": b.attrs.get("n_duplicate_timestamps_removed", 0),
             "date_fallback_used": b.attrs.get("date_fallback_used", False),
-            "source": self.base_source,
+            "source": source,
+            "flight_coverage": self._base_flight_coverage(),
         }
+
+    # A drone sample counts as covered when the base has a reading within
+    # this long on both sides of it. Ten minutes is ten samples of a
+    # 1-minute observatory file: wide enough that one missing minute does
+    # not count as a hole, narrow enough that a flight on a day whose file
+    # was never downloaded is not called covered by the day before.
+    _BASE_COVER_WINDOW = pd.Timedelta(minutes=10)
+
+    def _base_flight_coverage(self) -> list | None:
+        """Per flight date, the share of drone samples the base record
+        brackets - so a folder of observatory files that is missing one of
+        the flight days says so at upload, not as extrapolation warnings
+        after processing. None until both drone and base are loaded."""
+        if self.base_raw is None or self.drone_raw is None or len(self.drone_raw) == 0 or len(self.base_raw) == 0:
+            return None
+        bt = np.sort(self.base_raw["timestamp"].to_numpy())
+        dt = self.drone_raw["timestamp"].to_numpy()
+        i = np.searchsorted(bt, dt)
+        window = self._BASE_COVER_WINDOW.to_timedelta64()
+        before = (i > 0) & (dt - bt[np.clip(i - 1, 0, len(bt) - 1)] <= window)
+        after = (i < len(bt)) & (bt[np.clip(i, 0, len(bt) - 1)] - dt <= window)
+        covered = pd.Series(before & after).groupby(self.drone_raw["timestamp"].dt.date.to_numpy()).mean()
+        return [{"date": d.isoformat(), "covered_frac": float(f)} for d, f in covered.items()]
 
     def get_base_timeseries(self) -> dict:
         """Raw vs QC-corrected (transient-trimmed + despiked) base-station
@@ -634,14 +664,25 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
             }
         else:
             bqc = params.base_qc_params
+            # The trim and the despike are for a field logger: the bumps of
+            # setting it down and picking it up, and single bad 1 s readings.
+            # An observatory's filtered 1-minute record has neither, and an
+            # 11-sample despike reads its real minute-scale changes as
+            # spikes - on the Cheongyang files of the GaSaDo survey it
+            # altered 145 of 5,760 good values (up to 1.0 nT), moving the
+            # drone field by up to 0.8 nT. So a folder of observatory files
+            # is used as it is. (The disturbed scalar record such a file can
+            # contain is dealt with on reading, against the file's own
+            # X/Y/Z - see intermagnet.py::combine_observatory_files.)
+            observatory_record = (self.base_source or {}).get("type") == "observatory_files"
             base_qc_result = process_base_station(
                 self.base_raw,
-                trim_enabled=bqc.trim_enabled,
+                trim_enabled=bqc.trim_enabled and not observatory_record,
                 trim_window_seconds=bqc.trim_window_seconds,
                 trim_threshold_k=bqc.trim_threshold_k,
                 trim_confirm_seconds=bqc.trim_confirm_seconds,
                 trim_max_fraction=bqc.trim_max_fraction,
-                despike_enabled=bqc.despike_enabled,
+                despike_enabled=bqc.despike_enabled and not observatory_record,
                 despike_window_size=bqc.despike_window_size,
                 despike_threshold_k=bqc.despike_threshold_k,
             )
@@ -672,6 +713,7 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
                 "n_trimmed_start": base_qc_result.n_trimmed_start,
                 "n_trimmed_end": base_qc_result.n_trimmed_end,
                 "n_spikes_removed": base_qc_result.n_spikes_removed,
+                "skipped_for_observatory_record": observatory_record,
             }
 
             diurnal_result = apply_diurnal_correction(

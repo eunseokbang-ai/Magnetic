@@ -272,6 +272,10 @@ class PersistenceMixin:
             "display_boundary_polygon": self.display_boundary_polygon,
             "dem_name": self.dem_name,
             "has_base": self.base_raw is not None,
+            # where the base record came from (an observatory, a folder of
+            # its files) - without it a reopened project shows the record
+            # as if it were a local base log
+            "base_source": self.base_source,
             "geology_units": self.geology_units,
             "geology_unit_next_id": self.geology_unit_next_id,
             # Reference layers (12. 참조 레이어): the list as shown, and
@@ -304,6 +308,7 @@ class PersistenceMixin:
                 self.calibration_raw = _read_frame(zf, names, "calibration_raw")
 
                 meta = json.loads(zf.read("meta.json").decode("utf-8"))
+                self.base_source = meta.get("base_source") if self.base_raw is not None else None
 
                 if "dem.tif" in names:
                     self.dem_bytes = zf.read("dem.tif")

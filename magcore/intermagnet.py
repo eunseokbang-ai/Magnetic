@@ -64,6 +64,12 @@ class IagaObservatoryData:
     elevation_m: float | None
     reported: str
     df: pd.DataFrame  # columns: timestamp, mag (nT total field)
+    # Total field computed from the vector components, for files that
+    # report a scalar F *and* X/Y/Z (or H/Z): the same quantity from a
+    # second instrument, which is how a disturbed scalar record is told
+    # from a real change of the field - see combine_observatory_files.
+    # Columns timestamp, mag; None when the file has only one of the two.
+    df_vector: pd.DataFrame | None = None
 
 
 # Component-code combinations that can be turned into a total field F
@@ -135,7 +141,13 @@ def parse_iaga2002(text: str) -> IagaObservatoryData:
     if df.empty:
         raise IagaParseError("총자력 계산 후 유효한 데이터가 남지 않았습니다 (결측값 비율이 너무 높음).")
 
-    return replace(_station_from_header(header), reported=reported, df=df)
+    df_vector = None
+    vector_only = {c: v for c, v in arrays.items() if c != "F"}
+    if "F" in arrays and ({"X", "Y", "Z"}.issubset(vector_only) or {"H", "Z"}.issubset(vector_only)):
+        df_vector = pd.DataFrame({"timestamp": pd.to_datetime(timestamps), "mag": _total_field(vector_only)})
+        df_vector = df_vector.dropna(subset=["mag"]).sort_values("timestamp").reset_index(drop=True)
+
+    return replace(_station_from_header(header), reported=reported, df=df, df_vector=df_vector)
 
 
 def _parse_iaga_header(lines: list[str]) -> tuple[dict[str, str], int | None]:
@@ -177,6 +189,152 @@ def _parse_float(value: str | None) -> float | None:
         return None
     m = re.search(r"-?\d+\.?\d*", value)
     return float(m.group()) if m else None
+
+
+# A day's scalar F is set aside for the total field computed from X/Y/Z
+# when the two part ways by more than this (95th percentile of the
+# departure from the day's own median difference). Measured on the
+# Cheongyang (CYG) provisional 1-minute files of 2026-11:
+#
+#   day     |F - F(XYZ)|, 95th pct   minute-to-minute std, 00-08 UTC
+#                                    F        F(XYZ)
+#   11-03   0.16 nT                  0.11     0.11
+#   11-10   0.17                     0.24     0.24
+#   11-11   5.5                      0.72     0.23
+#   11-12   0.12                     0.17     0.18
+#
+# On 11-11 the scalar record ran up to 9.5 nT low between 02 and 08 UTC
+# (11-17 h local - working hours) with 3 nT jumps from one minute to the
+# next that the fluxgate did not see. A real change of the field reaches
+# both instruments, and against three other observatories (KNY, KAK, MMB)
+# the XYZ-derived series differenced as quietly as on any other day (0.19
+# to 0.23 nT per minute) while the scalar one did not (0.71 to 0.72): the
+# scalar sensor was disturbed. Used as the base, that day's F would have
+# put up to 8 nT of it into the drone data flown that afternoon.
+_SCALAR_VECTOR_DISAGREEMENT_NT = 1.0
+
+
+def _prefer_vector_on_disturbed_days(data: IagaObservatoryData) -> tuple[pd.DataFrame, dict]:
+    """The file's (timestamp, mag) with each day whose scalar F disagrees
+    with the vector components replaced by the vector-derived total field,
+    shifted by that day's median difference so the day keeps the scalar
+    record's level. Returns the frame and, per replaced day (ISO date), the
+    size of the disagreement."""
+    if data.df_vector is None or data.df_vector.empty:
+        return data.df, {}
+    both = data.df.merge(data.df_vector, on="timestamp", how="left", suffixes=("", "_vector"))
+    diff = both["mag"] - both["mag_vector"]
+    day = both["timestamp"].dt.normalize()
+    replaced: dict[str, dict] = {}
+    for d, idx in both.groupby(day).groups.items():
+        dd = diff.loc[idx].dropna()
+        if len(dd) < 30:
+            continue
+        offset = float(dd.median())
+        departure = (dd - offset).abs()
+        p95 = float(departure.quantile(0.95))
+        if p95 <= _SCALAR_VECTOR_DISAGREEMENT_NT:
+            continue
+        usable = both.loc[idx, "mag_vector"].notna()
+        rows = usable[usable].index
+        both.loc[rows, "mag"] = both.loc[rows, "mag_vector"] + offset
+        replaced[d.date().isoformat()] = {"p95_nt": p95, "max_nt": float(departure.max())}
+    return both[["timestamp", "mag"]], replaced
+
+
+def combine_observatory_files(files: list[tuple[str, str]]) -> tuple[IagaObservatoryData, dict]:
+    """A folder of IAGA-2002 files downloaded by hand from one observatory
+    (one file per day, as the observatory's own site hands them out - e.g.
+    the Korea Meteorological Administration's Cheongyang files,
+    cyg20261103pmin.min) as one base series.
+
+    `files` is (file name, text) for everything found in the folder. Files
+    that are not IAGA-2002 are passed over and listed in the report rather
+    than failing the whole folder - a download folder holds other things.
+    What is refused outright is a folder mixing two observatories: their
+    absolute levels differ by hundreds of nT, and joined end to end that
+    difference would be read as a change of the field between two days.
+
+    Where two files cover the same day (the 1-minute and the 1-second file
+    of that day), the one with more samples is used for that day and the
+    other is reported as not used.
+
+    A day on which the file's scalar F and its own X/Y/Z disagree is taken
+    from X/Y/Z instead - see _prefer_vector_on_disturbed_days for the day
+    that made this necessary.
+
+    The report says, per day, which file supplied it, its sampling interval,
+    how much of the day is present (missing minutes are stored as 99999 and
+    dropped by parse_iaga2002) and whether X/Y/Z stood in for F."""
+    parsed: list[tuple[str, IagaObservatoryData, dict]] = []
+    skipped: list[dict] = []
+    for name, text in files:
+        try:
+            data = parse_iaga2002(text)
+        except IagaParseError as exc:
+            skipped.append({"name": name, "reason": str(exc)})
+            continue
+        header, _ = _parse_iaga_header(text.splitlines())
+        parsed.append((name, data, header))
+    if not parsed:
+        raise IagaParseError(
+            "폴더에서 관측소 자료(IAGA-2002 형식, 예: cyg20261103pmin.min)를 찾지 못했습니다."
+            + (f" 읽지 못한 파일 {len(skipped)}개 - 첫 번째: {skipped[0]['name']}: {skipped[0]['reason']}" if skipped else "")
+        )
+
+    stations = {(d.iaga_code or d.station_name).upper(): d for _, d, _ in parsed}
+    if len(stations) > 1:
+        raise IagaParseError(
+            "폴더에 서로 다른 관측소의 파일이 섞여 있습니다 (" + ", ".join(sorted(stations)) + "). "
+            "관측소마다 기준 자력값이 달라 이어 붙일 수 없습니다 - 한 관측소의 파일만 남겨 주세요."
+        )
+
+    frames = []
+    vector_days: dict[tuple[int, str], dict] = {}
+    for i, (_, data, _) in enumerate(parsed):
+        f, replaced = _prefer_vector_on_disturbed_days(data)
+        f = f.copy()
+        for d, info in replaced.items():
+            vector_days[(i, d)] = info
+        f["file"] = i
+        f["day"] = f["timestamp"].dt.normalize()
+        frames.append(f)
+    rows = pd.concat(frames, ignore_index=True)
+    counts = rows.groupby(["day", "file"]).size().rename("n").reset_index()
+    # most samples wins a day; a tie goes to the file listed first
+    best = counts.sort_values(["day", "n", "file"], ascending=[True, False, True]).drop_duplicates("day")
+    chosen = dict(zip(best["day"], best["file"]))
+    rows = rows[rows["file"] == rows["day"].map(chosen)]
+    rows = rows.sort_values("timestamp", kind="stable").drop_duplicates("timestamp", keep="first").reset_index(drop=True)
+
+    days = []
+    for day, part in rows.groupby("day"):
+        step = part["timestamp"].diff().dt.total_seconds().median() if len(part) > 1 else float("nan")
+        expected = 86400.0 / step if step and step > 0 else float("nan")
+        file_index = int(part["file"].iloc[0])
+        name, _, header = parsed[file_index]
+        days.append({
+            # set when the day's scalar F was disturbed and X/Y/Z was used
+            "scalar_disagreement": vector_days.get((file_index, day.date().isoformat())),
+            "date": day.date().isoformat(),
+            "file": name,
+            "n_points": int(len(part)),
+            "interval_seconds": float(step) if step == step else None,
+            "coverage_frac": float(min(1.0, len(part) / expected)) if expected == expected else None,
+            "data_type": header.get("Data Type", "").strip() or None,
+        })
+    used = {d["file"] for d in days}
+    not_used = [name for name, _, _ in parsed if name not in used]
+
+    first = parsed[0][1]
+    combined = replace(first, df=rows[["timestamp", "mag"]].copy())
+    report = {
+        "n_files_read": len(parsed),
+        "days": days,
+        "files_not_used": not_used,          # a denser file covers the same day
+        "files_skipped": skipped,            # not IAGA-2002
+    }
+    return combined, report
 
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useApp } from "../../AppContext";
 import IntermagnetPanel from "../IntermagnetPanel";
+import { describeDays, observatoryWarnings } from "../../lib/observatoryFolder";
 import { Field, ProgressBar, bodyStyle, buttonStyle, inputStyle, sectionStyle, summaryStyle } from "./shared";
 
 // Workflow step 2: the base station (diurnal) record - an uploaded log, an
@@ -12,6 +13,7 @@ export default function BaseStationSection() {
     handleApplyNearestIntermagnet, handleCancelIntermagnetPreview, handleCancelNearestIntermagnetPreview,
     handleExportNearestIntermagnetCsv, handleFetchIntermagnet, handleFetchNearestIntermagnet,
     handleShowBaseTimeseries, handleShowNearestIntermagnetComparison, handleUploadBase, handleUploadIaga2002,
+    handleUploadObservatoryFolder,
     intermagnetApplying, intermagnetError, intermagnetLoading, intermagnetPreview,
     nearestIntermagnetApplying, nearestIntermagnetComparisonLoading, nearestIntermagnetCsvFilename,
     nearestIntermagnetError, nearestIntermagnetHasResult, nearestIntermagnetLoading,
@@ -59,6 +61,41 @@ export default function BaseStationSection() {
           날짜(YYYYMMDD)가 포함된 "시 분 초 X Y Z F" 공백구분 1초간격 텍스트(예: cyg202607151s.txt) 형식을 모두
           자동으로 인식합니다.
         </div>
+        {handleUploadObservatoryFolder && (
+          <div data-testid="observatory-folder" style={{ background: "#f3f7ee", border: "1px solid #c9d8b6", borderRadius: 6, padding: "8px 10px" }}>
+            <div style={{ fontWeight: 600, color: "#3d5320" }}>청양 베이스 자료 이용</div>
+            <div style={{ color: "#5b6b45", margin: "2px 0 6px" }}>
+              기상청 청양 지자기관측소에서 받은 파일(예: cyg20261103pmin.min)이 들어 있는 폴더를 통째로 선택하면, 그 안의
+              여러 날짜 파일을 하나로 이어 베이스 자료로 바로 사용합니다. 현장 베이스가 없는 국내 탐사에서는 주변 관측소
+              합성보다 이쪽이 안정적입니다.
+            </div>
+            <label style={{ ...buttonStyle, display: "inline-block", cursor: "pointer" }}>
+              📁 청양 자료 폴더 선택
+              <input
+                type="file"
+                multiple
+                // a folder, not files: Chrome/Edge hand back everything under it
+                ref={(el) => {
+                  if (el) {
+                    el.setAttribute("webkitdirectory", "");
+                    el.setAttribute("directory", "");
+                  }
+                }}
+                style={{ display: "none" }}
+                data-testid="observatory-folder-input"
+                onChange={async (e) => {
+                  const picked = e.target.files;
+                  const ok = await handleUploadObservatoryFolder(picked);
+                  e.target.value = "";     // the same folder can be picked again after adding a day
+                  if (ok) {
+                    setBaseFileNames([]);
+                    if (dp.mode === "assume_constant") updateDiurnal("mode", "base_station");
+                  }
+                }}
+              />
+            </label>
+          </div>
+        )}
         <ProgressBar fraction={baseUploadProgress} />
         {baseFileNames.length > 0 && <div style={{ color: "#8a7a5c" }}>{baseFileNames.join(", ")}</div>}
         {baseSummary && (
@@ -83,6 +120,34 @@ export default function BaseStationSection() {
                 </span>
               </>
             )}
+            {baseSummary.source?.type === "observatory_files" && (
+              <div data-testid="observatory-folder-summary">
+                <span style={{ color: "#3d5320" }}>
+                  출처: {baseSummary.source.station_name === "Cheongyang" ? "청양" : baseSummary.source.station_name}
+                  {baseSummary.source.iaga_code ? ` (${baseSummary.source.iaga_code})` : ""} 관측소 파일{" "}
+                  {baseSummary.source.days?.length}일치 — {describeDays(baseSummary.source.days)}
+                  {baseSummary.source.days?.[0]?.interval_seconds
+                    ? ` · ${baseSummary.source.days[0].interval_seconds >= 60 ? `${baseSummary.source.days[0].interval_seconds / 60}분` : `${baseSummary.source.days[0].interval_seconds}초`} 간격`
+                    : ""}
+                  {baseSummary.source.distance_from_survey_km != null
+                    ? ` · 탐사 지역에서 ${Math.round(baseSummary.source.distance_from_survey_km)} km`
+                    : ""}
+                  {baseSummary.source.days?.some((d) => d.data_type === "Provisional") ? " · 잠정(Provisional) 자료" : ""}
+                </span>
+                {baseSummary.flight_coverage?.length > 0 && baseSummary.flight_coverage.every((c) => c.covered_frac >= 0.99) && (
+                  <>
+                    <br />
+                    <span style={{ color: "#3d5320" }}>✓ 비행한 {baseSummary.flight_coverage.length}일 모두 자료가 있습니다.</span>
+                  </>
+                )}
+              </div>
+            )}
+            {observatoryWarnings(baseSummary).map((w, i) => (
+              <div key={i} style={{ color: w.level === "error" ? "#dc2626" : w.level === "warn" ? "#b45309" : "#8a7a5c" }}>
+                {w.level === "info" ? "" : "⚠ "}
+                {w.text}
+              </div>
+            ))}
             {baseSummary.source?.type === "intermagnet" && (
               <>
                 <br />
@@ -220,7 +285,13 @@ export default function BaseStationSection() {
                 />
               </Field>
             )}
-            {processSummary?.base_qc && (
+            {processSummary?.base_qc?.skipped_for_observatory_record && (
+              <div style={{ color: "#3d5320" }}>
+                관측소 1분 자료는 트림·스파이크 제거를 하지 않고 그대로 씁니다 (현장 로거용 검사라, 관측소 자료의 실제 변화를
+                스파이크로 잘못 지웁니다).
+              </div>
+            )}
+            {processSummary?.base_qc && !processSummary.base_qc.skipped_for_observatory_record && (
               <div style={{ color: "#4a3d28" }}>
                 설치구간 트림: {processSummary.base_qc.n_trimmed_start}건 · 회수구간 트림: {processSummary.base_qc.n_trimmed_end}건 · 스파이크
                 제거: {processSummary.base_qc.n_spikes_removed}건

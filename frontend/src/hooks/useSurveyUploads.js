@@ -1,5 +1,6 @@
 import { useState } from "react";
 import * as api from "../api";
+import { pickObservatoryFiles } from "../lib/observatoryFolder";
 
 // 자료 올리기: 드론·베이스 파일, INTERMAGNET 관측소, 헤딩 캘리브레이션 비행, 베이스 기록 보기.
 //
@@ -56,6 +57,29 @@ export default function useSurveyUploads(app) {
       setBaseSummary(summary);
     } catch (e) {
       handleError(e);
+    } finally {
+      setBaseUploadProgress(null);
+    }
+  };
+
+  // "청양 베이스 자료 이용": every observatory file under the picked folder,
+  // used as the base at once. Returns true when the base was replaced.
+  const handleUploadObservatoryFolder = async (fileList) => {
+    const { files } = pickObservatoryFiles(fileList);
+    if (files.length === 0) {
+      setError("선택한 폴더에 관측소 자료 파일(.min 또는 .sec, 예: cyg20261103pmin.min)이 없습니다.");
+      return false;
+    }
+    try {
+      setError(null);
+      setBaseUploadProgress(0);
+      const id = await ensureProject();
+      const summary = await api.uploadObservatoryFiles(id, files, setBaseUploadProgress);
+      setBaseSummary(summary);
+      return true;
+    } catch (e) {
+      handleError(e);
+      return false;
     } finally {
       setBaseUploadProgress(null);
     }
@@ -190,7 +214,7 @@ export default function useSurveyUploads(app) {
     setNearestIntermagnetHasResult, nearestIntermagnetComparison, setNearestIntermagnetComparison,
     nearestIntermagnetComparisonLoading, setNearestIntermagnetComparisonLoading, baseTimeseries,
     setBaseTimeseries, baseTimeseriesLoading, setBaseTimeseriesLoading, handleUploadDrone, handleUploadBase,
-    handleUploadIaga2002, handleFetchIntermagnet, handleApplyIntermagnet, handleCancelIntermagnetPreview,
+    handleUploadObservatoryFolder, handleUploadIaga2002, handleFetchIntermagnet, handleApplyIntermagnet, handleCancelIntermagnetPreview,
     handleFetchNearestIntermagnet, handleApplyNearestIntermagnet, handleCancelNearestIntermagnetPreview,
     handleExportNearestIntermagnetCsv, handleShowNearestIntermagnetComparison,
     handleUploadHeadingCalibration,

@@ -106,6 +106,14 @@ export function uploadBase(projectId, files, onProgress) {
   return uploadWithProgress(`/projects/${projectId}/upload/base`, form, onProgress);
 }
 
+// A folder of observatory files (one IAGA-2002 file per day) as the base
+// station, applied at once - "청양 베이스 자료 이용".
+export function uploadObservatoryFiles(projectId, files, onProgress) {
+  const form = new FormData();
+  for (const f of files) form.append("files", f);
+  return uploadWithProgress(`/projects/${projectId}/base/observatory-files/upload`, form, onProgress);
+}
+
 export function uploadIaga2002(projectId, file) {
   const form = new FormData();
   form.append("file", file);

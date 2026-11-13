@@ -12,6 +12,7 @@ from magcore.intermagnet import (
     IagaParseError,
     IntermagnetFetchError,
     _bearing_deg,
+    combine_observatory_files,
     estimate_base_from_observatories,
     fetch_observatory_dates,
     haversine_km,
@@ -95,6 +96,32 @@ class ObservatoryMixin:
         self.intermagnet_preview = None
         self.mark_changed()
         return self.base_summary()
+
+    def load_observatory_files(self, files: list[tuple[str, str]]) -> dict:
+        """Use a folder of observatory files the user downloaded themselves
+        (one IAGA-2002 file per day - the Cheongyang files the Korea
+        Meteorological Administration hands out) as the base station, in
+        one step: no preview-then-apply, because unlike a single fetched
+        file there is nothing to choose between - the folder is the choice.
+        See intermagnet.py::combine_observatory_files for what is read,
+        what is passed over and what is refused."""
+        try:
+            data, report = combine_observatory_files(files)
+        except IagaParseError as exc:
+            raise ProjectError(str(exc)) from exc
+        with self._edit_lock:
+            self.base_raw = data.df
+            self.base_source = {
+                "type": "observatory_files",
+                "station_name": data.station_name,
+                "iaga_code": data.iaga_code,
+                "lat": data.lat,
+                "lon": data.lon,
+                **report,
+            }
+            self.intermagnet_preview = None
+            self.mark_changed()
+            return self.base_summary()
 
     def fetch_nearest_intermagnet_preview(
         self,

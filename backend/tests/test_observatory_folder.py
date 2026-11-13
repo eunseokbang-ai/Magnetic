@@ -1,0 +1,286 @@
+"""'청양 베이스 자료 이용': a folder of observatory files the user downloaded
+(one IAGA-2002 file per day) used as the base station at once.
+
+Synthetic files are format-accurate IAGA-2002 text written here; the last
+test reads the real Cheongyang files of the GaSaDo survey when they are on
+this machine (they are not in the repository).
+"""
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+
+import numpy as np
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.store import store
+from magcore.intermagnet import IagaParseError, combine_observatory_files
+
+FIXTURES = pathlib.Path(__file__).resolve().parent / "fixtures"
+GASADO = pathlib.Path(r"C:\magnetic\GaSaDo")
+
+
+def iaga_day(day: str, code: str = "CYG", name: str = "Cheongyang", step_s: int = 60, level: float = 0.0,
+             scalar_error=None, missing=()) -> str:
+    """One day of XYZF. The field has a smooth daily swing; `scalar_error`
+    (a function of the minute of day) is added to the F column only, the way
+    a disturbed scalar sensor shows up; `missing` minutes get the fill value."""
+    head = [
+        " Format                 IAGA-2002                                    |",
+        " Source of Data         Korea Meteorological Administration          |",
+        f" Station Name           {name:<45}|",
+        f" IAGA Code              {code:<45}|",
+        " Geodetic Latitude      36.370                                       |",
+        " Geodetic Longitude     126.854                                      |",
+        " Elevation              165                                          |",
+        " Reported               XYZF                                         |",
+        " Data Type              Provisional                                  |",
+        " # This is 1-minute data with baseline value.                        |",
+        f"DATE       TIME         DOY     {code}X      {code}Y      {code}Z      {code}F   |",
+    ]
+    t = pd.date_range(day, periods=86400 // step_s, freq=f"{step_s}s")
+    minute = (t.hour * 60 + t.minute + t.second / 60.0).to_numpy()
+    swing = 10.0 * np.sin(2 * np.pi * (minute - 120) / 1440.0)
+    x = 30000.0 + level + swing
+    y = -4500.0 + 0.3 * swing
+    z = 40570.0 + 0.5 * swing
+    f = np.sqrt(x**2 + y**2 + z**2)
+    if scalar_error is not None:
+        f = f + scalar_error(minute)
+    rows = []
+    for i, ts in enumerate(t):
+        if int(minute[i]) in missing:
+            rows.append(f"{ts:%Y-%m-%d %H:%M:%S}.000 {ts.dayofyear:03d}     99999.00  99999.00  99999.00  99999.00")
+        else:
+            rows.append(f"{ts:%Y-%m-%d %H:%M:%S}.000 {ts.dayofyear:03d}     {x[i]:.2f}  {y[i]:.2f}  {z[i]:.2f}  {f[i]:.2f}")
+    return "\r\n".join(head + rows) + "\r\n"
+
+
+def vector_total(text: str) -> pd.Series:
+    rows = [ln.split() for ln in text.splitlines() if ln[:2] == "20"]
+    t = pd.to_datetime([f"{r[0]} {r[1]}" for r in rows])
+    v = np.array([[float(c) for c in r[3:6]] for r in rows])
+    return pd.Series(np.sqrt((v**2).sum(axis=1)), index=t)
+
+
+def test_a_folder_of_day_files_becomes_one_record_and_other_files_are_passed_over():
+    files = [
+        ("cyg20261110pmin.min", iaga_day("2026-11-10")),
+        ("notes.min", "these are my notes about the download\n"),
+        ("cyg20261103pmin.min", iaga_day("2026-11-03")),
+    ]
+    data, report = combine_observatory_files(files)
+
+    assert data.iaga_code == "CYG" and data.station_name == "Cheongyang"
+    assert len(data.df) == 2 * 1440
+    assert data.df["timestamp"].is_monotonic_increasing
+    assert [d["date"] for d in report["days"]] == ["2026-11-03", "2026-11-10"]
+    assert [d["file"] for d in report["days"]] == ["cyg20261103pmin.min", "cyg20261110pmin.min"]
+    assert all(d["interval_seconds"] == 60.0 and d["coverage_frac"] == 1.0 and d["data_type"] == "Provisional" for d in report["days"])
+    assert [s["name"] for s in report["files_skipped"]] == ["notes.min"]
+    assert report["files_not_used"] == []
+
+
+def test_a_folder_with_no_observatory_file_or_with_two_observatories_is_refused():
+    with pytest.raises(IagaParseError, match="찾지 못했습니다"):
+        combine_observatory_files([("a.min", "nothing here\n")])
+    with pytest.raises(IagaParseError, match="서로 다른 관측소"):
+        combine_observatory_files([
+            ("cyg20261103pmin.min", iaga_day("2026-11-03")),
+            ("kny20261110pmin.min", iaga_day("2026-11-10", code="KNY", name="Kanoya", level=-800.0)),
+        ])
+
+
+def test_the_denser_file_of_a_day_is_used_and_missing_minutes_are_counted():
+    files = [
+        ("cyg20261103pmin.min", iaga_day("2026-11-03")),
+        ("cyg20261103psec.sec", iaga_day("2026-11-03", step_s=10)),
+        ("cyg20261110pmin.min", iaga_day("2026-11-10", missing=set(range(600, 900)))),
+    ]
+    data, report = combine_observatory_files(files)
+    by_date = {d["date"]: d for d in report["days"]}
+
+    assert by_date["2026-11-03"]["file"] == "cyg20261103psec.sec"
+    assert by_date["2026-11-03"]["interval_seconds"] == 10.0
+    assert report["files_not_used"] == ["cyg20261103pmin.min"]
+    assert not data.df["timestamp"].duplicated().any()
+    # 300 of 1440 minutes hold the fill value: dropped, not read as 99999 nT
+    assert by_date["2026-11-10"]["n_points"] == 1140
+    assert by_date["2026-11-10"]["coverage_frac"] == pytest.approx(1140 / 1440)
+    assert data.df["mag"].max() < 60000
+
+
+def test_a_day_whose_scalar_record_is_disturbed_is_taken_from_the_vector_components():
+    # 02-08 UTC: the scalar sensor reads up to 7 nT low with minute-to-minute
+    # jumps the fluxgate does not see (the Cheongyang record of 2026-11-11)
+    rng = np.random.default_rng(3)
+    jumps = rng.normal(0.0, 1.0, 1440)
+
+    def disturbed(minute):
+        inside = (minute >= 120) & (minute < 480)
+        return np.where(inside, -7.0 * np.sin(np.pi * (minute - 120) / 360.0) + jumps[minute.astype(int)], 0.0) - 0.2
+
+    clean_text = iaga_day("2026-11-10", scalar_error=lambda m: np.full(len(m), -0.2))
+    bad_text = iaga_day("2026-11-11", scalar_error=disturbed)
+    data, report = combine_observatory_files([("cyg20261110pmin.min", clean_text), ("cyg20261111pmin.min", bad_text)])
+    by_date = {d["date"]: d for d in report["days"]}
+    record = data.df.set_index("timestamp")["mag"]
+
+    assert by_date["2026-11-10"]["scalar_disagreement"] is None
+    assert by_date["2026-11-11"]["scalar_disagreement"]["max_nt"] > 5.0
+
+    # the clean day is the file's own F, to the last digit
+    clean_f = pd.Series({pd.Timestamp(f"{r[0]} {r[1]}"): float(r[6]) for r in (ln.split() for ln in clean_text.splitlines() if ln[:2] == "20")})
+    assert np.allclose(record.loc[clean_f.index].to_numpy(), clean_f.to_numpy())
+
+    # the disturbed day follows the vector field, at the scalar record's level
+    truth = vector_total(bad_text)
+    used = record.loc[truth.index]
+    assert np.std(used.to_numpy() - truth.to_numpy()) < 0.02
+    assert float(np.median(used.to_numpy() - truth.to_numpy())) == pytest.approx(-0.2, abs=0.05)
+    assert np.abs(np.diff(used.to_numpy())).max() < 0.2          # no 1 nT jumps left
+
+
+# ---------------------------------------------------------------- through the API
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+
+def _project_with_drone(client) -> str:
+    pid = client.post("/api/projects").json()["project_id"]
+    drone = FIXTURES / "sample_drone_survey.csv"           # flown 2026-07-24 06:21-06:58
+    r = client.post(f"/api/projects/{pid}/upload/drone", files={"files": (drone.name, drone.read_bytes(), "text/csv")})
+    assert r.status_code == 200, r.text
+    return pid
+
+
+def _upload_folder(client, pid, files):
+    return client.post(
+        f"/api/projects/{pid}/base/observatory-files/upload",
+        files=[("files", (name, text.encode("utf-8"), "application/octet-stream")) for name, text in files],
+    )
+
+
+def test_uploading_the_folder_makes_it_the_base_and_the_survey_processes_with_it(client):
+    pid = _project_with_drone(client)
+    r = _upload_folder(client, pid, [
+        ("cyg20260723pmin.min", iaga_day("2026-07-23")),
+        ("cyg20260724pmin.min", iaga_day("2026-07-24")),
+        ("readme.txt", "downloaded from the observatory site\n"),
+    ])
+    assert r.status_code == 200, r.text
+    summary = r.json()
+
+    assert summary["n_points"] == 2 * 1440
+    source = summary["source"]
+    assert source["type"] == "observatory_files" and source["iaga_code"] == "CYG"
+    assert [d["date"] for d in source["days"]] == ["2026-07-23", "2026-07-24"]
+    assert [s["name"] for s in source["files_skipped"]] == ["readme.txt"]
+    assert source["distance_from_survey_km"] > 100          # the sample survey is far from Cheongyang
+    assert summary["flight_coverage"] == [{"date": "2026-07-24", "covered_frac": 1.0}]
+
+    r = client.post(f"/api/projects/{pid}/process", json={})
+    assert r.status_code == 200, r.text
+    diurnal = r.json()["diurnal"]
+    assert diurnal["mode"] == "base_station" and diurnal["coverage_pct"] == 100.0
+
+
+def test_a_flight_day_missing_from_the_folder_is_reported_at_upload(client):
+    pid = _project_with_drone(client)
+    r = _upload_folder(client, pid, [("cyg20260723pmin.min", iaga_day("2026-07-23"))])
+    assert r.status_code == 200, r.text
+    assert r.json()["flight_coverage"] == [{"date": "2026-07-24", "covered_frac": 0.0}]
+
+
+def test_a_folder_without_observatory_files_is_an_error_the_user_can_read(client):
+    pid = _project_with_drone(client)
+    r = _upload_folder(client, pid, [("a.min", "hello\n")])
+    assert r.status_code == 400
+    assert "찾지 못했습니다" in r.json()["detail"]
+    assert store.get(pid).base_raw is None
+
+
+def test_where_the_base_came_from_survives_saving_and_reopening(client):
+    pid = _project_with_drone(client)
+    assert _upload_folder(client, pid, [("cyg20260724pmin.min", iaga_day("2026-07-24"))]).status_code == 200
+    assert client.post(f"/api/projects/{pid}/process", json={}).status_code == 200
+    bundle = store.get(pid).save_project_bundle()
+
+    other = store.get(client.post("/api/projects").json()["project_id"])
+    other.load_project_bundle(bundle)
+    source = other.base_summary()["source"]
+    assert source["type"] == "observatory_files"
+    assert source["station_name"] == "Cheongyang"
+    assert [d["date"] for d in source["days"]] == ["2026-07-24"]
+
+    # a plain base log uploaded afterwards is not labelled as the observatory
+    base = FIXTURES / "sample_base_station.csv"
+    if base.exists():
+        r = client.post(f"/api/projects/{pid}/upload/base", files={"files": (base.name, base.read_bytes(), "text/csv")})
+        assert r.status_code == 200, r.text
+        assert r.json()["source"] is None
+
+
+# ---------------------------------------------------------------- the real folder
+
+@pytest.mark.skipif(not (GASADO / "base_CYG").is_dir() or not (GASADO / "compensated").is_dir(),
+                    reason="GaSaDo survey and its Cheongyang files are not on this machine")
+def test_gasado_with_its_cheongyang_folder(client):
+    pid = client.post("/api/projects").json()["project_id"]
+    flights = sorted((GASADO / "compensated").glob("*.csv"), key=lambda f: int(f.name.split("ACQU")[1].split("-")[0]))
+    r = client.post(f"/api/projects/{pid}/upload/drone", files=[("files", (f.name, f.read_bytes(), "text/csv")) for f in flights])
+    assert r.status_code == 200, r.text
+    folder = sorted(p for p in (GASADO / "base_CYG").iterdir() if p.is_file())
+    r = client.post(f"/api/projects/{pid}/base/observatory-files/upload",
+                    files=[("files", (p.name, p.read_bytes(), "application/octet-stream")) for p in folder])
+    assert r.status_code == 200, r.text
+    summary = r.json()
+    source = summary["source"]
+
+    assert source["station_name"] == "Cheongyang" and source["iaga_code"] == "CYG"
+    assert 200 < source["distance_from_survey_km"] < 240
+    days = {d["date"]: d for d in source["days"]}
+    assert {"2026-11-03", "2026-11-10", "2026-11-11", "2026-11-12"} <= set(days)
+    # every flight day is in the folder
+    assert all(c["covered_frac"] == 1.0 for c in summary["flight_coverage"])
+    # 11-11: the scalar F ran up to 9.5 nT away from X/Y/Z during the flights; the other days agree
+    assert days["2026-11-11"]["scalar_disagreement"]["max_nt"] > 5.0
+    assert all(days[d]["scalar_disagreement"] is None for d in ("2026-11-03", "2026-11-10", "2026-11-12"))
+
+    r = client.post(f"/api/projects/{pid}/process", json={})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["diurnal"]["coverage_pct"] == 100.0 and out["diurnal"]["n_extrapolated"] == 0
+    with_base = out["statistical_leveling"]["roughness_before_nt"]
+    r = client.post(f"/api/projects/{pid}/process", json={"diurnal_params": {"mode": "assume_constant"}})
+    without = r.json()["statistical_leveling"]["roughness_before_nt"]
+    # neighbouring lines agree better once the Cheongyang variation is taken out (2.53 -> about 1.8 nT)
+    assert with_base < 0.8 * without
+
+
+def test_an_observatory_record_is_used_as_it_is_while_a_field_log_is_still_despiked(client):
+    """The trim and despike are for a field logger; on a filtered 1-minute
+    observatory record they alter good values (145 of 5,760 on the GaSaDo
+    Cheongyang files)."""
+    pid = _project_with_drone(client)
+    assert _upload_folder(client, pid, [("cyg20260724pmin.min", iaga_day("2026-07-24"))]).status_code == 200
+    r = client.post(f"/api/projects/{pid}/process", json={})
+    assert r.status_code == 200, r.text
+    qc = r.json()["base_qc"]
+    assert qc["skipped_for_observatory_record"] is True
+    assert qc["n_points_corrected"] == qc["n_points_raw"] == 1440
+    assert qc["n_spikes_removed"] == 0 and qc["n_trimmed_start"] == 0 and qc["n_trimmed_end"] == 0
+    project = store.get(pid)
+    assert np.array_equal(project.base_processed["mag"].to_numpy(), project.base_raw["mag"].to_numpy())
+
+    base = FIXTURES / "sample_base_station.csv"
+    r = client.post(f"/api/projects/{pid}/upload/base", files={"files": (base.name, base.read_bytes(), "text/csv")})
+    assert r.status_code == 200, r.text
+    r = client.post(f"/api/projects/{pid}/process", json={})
+    assert r.status_code == 200, r.text
+    assert r.json()["base_qc"]["skipped_for_observatory_record"] is False
