@@ -984,6 +984,17 @@ function BoundsWatcher({ onBoundsChange }) {
 // is the geologist's call: 1:50k is the detailed mapping but does not
 // cover every island (measured: it returns an empty sheet over Dokdo),
 // while 1:250k and 1:1M are complete.
+// How far the map zooms in. Leaflet's default stops at 18 (about 0.5 m per
+// screen pixel at Korea's latitude), which is where the public basemaps run
+// out - but not the user's own data: a drone orthophoto registered as a
+// reference layer is tiled by the backend down to its own pixel
+// (local_raster.py, up to zoom 24, about 8 mm per pixel), and survey
+// points 1 m apart need room too. Each layer says how deep its own tiles
+// go (maxNativeZoom); past that Leaflet enlarges the deepest tile it has
+// instead of asking the service for tiles that do not exist.
+export const MAP_MAX_ZOOM = 24;
+const BASEMAP_NATIVE_ZOOM = { osm: 19, esri: 18, google: 20, esriOffline: 18, geology: 18 };
+
 const GEOLOGY_LAYERS = [
   { source: "kigam_50k", name: "KIGAM 지질도 1:5만", minZoom: 9, zIndex: 300 },
   { source: "kigam_250k", name: "KIGAM 지질도 1:25만", minZoom: 7, zIndex: 299 },
@@ -1071,26 +1082,40 @@ export default function MapView({
   const pointsVisible = !overlay || showPointsOverGrid;
 
   return (
-    <MapContainer center={center} zoom={7} style={{ height: "100%", width: "100%" }} preferCanvas>
+    <MapContainer center={center} zoom={7} maxZoom={MAP_MAX_ZOOM} style={{ height: "100%", width: "100%" }} preferCanvas>
       {onBoundsChange && <BoundsWatcher onBoundsChange={onBoundsChange} />}
       <LayersControl position="topright">
         <LayersControl.BaseLayer checked name="OpenStreetMap">
           <TileLayer
             attribution="&copy; OpenStreetMap contributors"
             url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+            maxNativeZoom={BASEMAP_NATIVE_ZOOM.osm}
+            maxZoom={MAP_MAX_ZOOM}
           />
         </LayersControl.BaseLayer>
         <LayersControl.BaseLayer name="Esri World Imagery (위성)">
           <TileLayer
             attribution="Tiles &copy; Esri"
             url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+            maxNativeZoom={BASEMAP_NATIVE_ZOOM.esri}
+            maxZoom={MAP_MAX_ZOOM}
           />
         </LayersControl.BaseLayer>
         <LayersControl.BaseLayer name="Google 위성 (비공식 타일, ToS 주의)">
-          <TileLayer attribution="&copy; Google" url="https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}" />
+          <TileLayer
+            attribution="&copy; Google"
+            url="https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}"
+            maxNativeZoom={BASEMAP_NATIVE_ZOOM.google}
+            maxZoom={MAP_MAX_ZOOM}
+          />
         </LayersControl.BaseLayer>
         <LayersControl.BaseLayer name="Esri 위성 (오프라인 캐시)">
-          <TileLayer attribution="Tiles &copy; Esri (오프라인 캐시)" url="/api/tiles/esri/{z}/{x}/{y}" />
+          <TileLayer
+            attribution="Tiles &copy; Esri (오프라인 캐시)"
+            url="/api/tiles/esri/{z}/{x}/{y}"
+            maxNativeZoom={BASEMAP_NATIVE_ZOOM.esriOffline}
+            maxZoom={MAP_MAX_ZOOM}
+          />
         </LayersControl.BaseLayer>
 
         {/* KIGAM geology, drawn through this app's own tile endpoint: the
@@ -1107,6 +1132,8 @@ export default function MapView({
               url={`/api/tiles/${layer.source}/{z}/{x}/{y}`}
               attribution="지질도 &copy; KIGAM 지오빅데이터 오픈플랫폼"
               minZoom={layer.minZoom}
+              maxNativeZoom={BASEMAP_NATIVE_ZOOM.geology}
+              maxZoom={MAP_MAX_ZOOM}
               opacity={geologyOpacity ?? 0.6}
               zIndex={layer.zIndex}
             />
@@ -1129,6 +1156,7 @@ export default function MapView({
               bounds={l.bounds}
               minZoom={l.min_zoom}
               maxNativeZoom={l.max_zoom}
+              maxZoom={MAP_MAX_ZOOM}
               opacity={l.opacity}
               pane="overlayPane"
             />
@@ -1140,6 +1168,7 @@ export default function MapView({
               bounds={l.bounds}
               minZoom={l.min_zoom}
               maxNativeZoom={l.max_zoom}
+              maxZoom={MAP_MAX_ZOOM}
               opacity={l.opacity}
               pane="overlayPane"
             />
