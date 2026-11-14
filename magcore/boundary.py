@@ -88,11 +88,13 @@ class BoundaryResult:
     merge_radius_m: float
     area_m2: float
     # Interior holes discarded because a ring can't carry them. Unflown
-    # pockets *inside* a block: the grid's own local-gap mask
-    # (processing/gridding.py::_resolve_auto_mask) already blanks those
-    # cells, so dropping the hole here does not resurrect interpolated
-    # values there - it only means the boundary outline doesn't trace
-    # around them.
+    # pockets *inside* a block are the gridder's to leave empty
+    # (gridding._GAP_FILL_SPACINGS: holes wider than 2.4 line spacings are
+    # emptied from the middle), so dropping the hole here does not
+    # resurrect interpolated values there - it only means the outline
+    # doesn't trace around them. That was written here long before it was
+    # true: until 2026-11-15 the gridder's mask could not leave anything
+    # enclosed by data empty, and such pockets were drawn filled.
     dropped_holes: int = 0
     warnings: list[str] = field(default_factory=list)
 
@@ -195,7 +197,7 @@ def auto_survey_boundary(
     if dropped_holes:
         warnings.append(
             f"경계 안쪽의 빈 구역(구멍) {dropped_holes}개는 경계선에서 제외했습니다 - "
-            "해당 셀은 그리딩 단계의 자동 결측 마스크가 이미 비워두므로 값이 새로 만들어지지는 않습니다."
+            "측선 간격의 2.4배보다 넓은 구멍은 그리딩 단계가 가운데부터 비워 두고, 그보다 좁은 틈은 보간으로 메웁니다."
         )
 
     return BoundaryResult(

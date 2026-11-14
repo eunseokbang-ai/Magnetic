@@ -54,6 +54,37 @@ _HULL_BUFFER_CELLS = 2.0
 # fan_extrapolation_past_line_endpoints in test_local_line_gap.py.
 _INTERIOR_FILL_FRACTION = 1.2
 
+# How wide a hole in the data is still filled in, in units of the line
+# spacing around it. The reach above scales with the local gap between the
+# two nearest lines - but that gap is measured from the cell, so it grows
+# as fast as the cell's own distance from the data: the nearest reading is
+# always within it, and nothing inside the survey was ever left empty,
+# however far from a reading (a lake flown around, a village cut out, a
+# stretch of lines never flown). Inside a hole - ground enclosed by data -
+# the gap a cell may rely on is therefore capped at this many times the
+# spacing the lines around it actually have (_local_line_spacing_m): with
+# the reach of 1.2 above, a hole up to 2.4 x this many line spacings wide
+# is filled, and a wider one is left empty from its middle outwards.
+#
+# 1.0 (holes wider than 2.4 line spacings) was chosen with the user on
+# 2026-11-15 from GaSaDo with three gaps cut into it (50 m lines): one
+# missing line (a 100 m gap) stays filled, at a confidence of 0.17 in its
+# middle instead of 0.5; three missing lines (200 m) and a 300 m cut-out
+# are emptied in the middle. 1.5 and 2.0 left only a sliver or a dot of
+# the same two empty. It is also where the automatic display boundary
+# already draws the line on the outside: one line spacing from the data
+# (boundary.py, which drops the holes of its outline on the understanding
+# that this mask leaves them empty - true only since this cap).
+#
+# Only holes: a cell too far from the data by this rule but connected to
+# the outside of the survey - a notch in a concave footprint, the corner
+# between two blocks - is left as it was, filled out to the hull. That is
+# the display boundary's to cut, and the transforms take their padding
+# from it: emptying it as well moved the RTP of surveys with no hole in
+# them at all (Andong: 7 nT rms more than three line spacings inside the
+# outline, 41 nT in the edge strip; GaSaDo 4 and 17 nT).
+_GAP_FILL_SPACINGS = 1.0
+
 # _local_line_gap_m's per-line cKDTree query is the dominant cost of auto
 # masking on a fine/large grid; below this cell count a single exact pass
 # is already fast enough that the downsampling machinery isn't worth it.
@@ -178,6 +209,10 @@ def grid_points(
     average still get filled correctly instead of leaving a gap in the
     middle of an otherwise-covered block. Falls back to a flat 2 cells
     when line_id isn't given (or there's only one line), same as before.
+    That local gap is measured from the cell, so by itself it never leaves
+    a cell empty inside the survey; a hole in the data - ground enclosed
+    by readings but more than 1.2 line spacings from any of them - is
+    left empty by the cap described at _GAP_FILL_SPACINGS.
     In auto mode, cells are additionally never filled past the convex hull
     of the actual survey points, buffered outward by the greater of
     _HULL_BUFFER_CELLS cells or (a fraction of) typical_line_spacing_m,
@@ -285,7 +320,7 @@ def grid_points(
 
     tree_dist = _nearest_distance(easting_2d, northing_2d, x, y)
     max_distance_grid, hull_mask = _resolve_auto_mask(
-        easting_2d, northing_2d, x, y, cell_size_m, max_distance_m, line_id, typical_line_spacing_m
+        easting_2d, northing_2d, x, y, cell_size_m, max_distance_m, line_id, typical_line_spacing_m, tree_dist
     )
     grid_values = np.where((tree_dist <= max_distance_grid) & hull_mask, grid_values, np.nan)
 
@@ -318,6 +353,7 @@ def _resolve_auto_mask(
     max_distance_m: float | None,
     line_id: np.ndarray | None,
     typical_line_spacing_m: float | None,
+    tree_dist: np.ndarray | None = None,
 ) -> tuple[np.ndarray | float, np.ndarray | bool]:
     """The auto-mode "how far is it OK to fill/trust a cell" logic shared
     by grid_points' hard nodata mask and grid_confidence's continuous trust
@@ -335,6 +371,14 @@ def _resolve_auto_mask(
         if typical_line_spacing_m:
             buffer_m = max(buffer_m, _INTERIOR_FILL_FRACTION * typical_line_spacing_m)
         hull_mask = _hull_extrapolation_mask(easting_2d, northing_2d, x, y, buffer_m)
+        if local_gap is not None and np.isfinite(_GAP_FILL_SPACINGS):
+            spacing = _local_line_spacing_m(easting_2d, northing_2d, x, y, line_id, cell_size_m, typical_line_spacing_m)
+            if spacing is not None:
+                if tree_dist is None:
+                    tree_dist = _nearest_distance(easting_2d, northing_2d, x, y)
+                max_distance_grid = _cap_reach_inside_holes(
+                    max_distance_grid, np.minimum(local_gap, _GAP_FILL_SPACINGS * spacing), tree_dist, hull_mask, cell_size_m
+                )
     else:
         max_distance_grid = max_distance_m
         hull_mask = True
@@ -403,7 +447,7 @@ def grid_confidence(
     if tree_dist is None or max_distance_grid is None or hull_mask is None:
         tree_dist = _nearest_distance(easting_2d, northing_2d, x, y)
         max_distance_grid, hull_mask = _resolve_auto_mask(
-            easting_2d, northing_2d, x, y, cell_size_m, max_distance_m, line_id, typical_line_spacing_m
+            easting_2d, northing_2d, x, y, cell_size_m, max_distance_m, line_id, typical_line_spacing_m, tree_dist
         )
     confidence = np.clip(1.0 - tree_dist / np.maximum(max_distance_grid, 1e-9), 0.0, 1.0)
     within_reach = tree_dist <= max_distance_grid
@@ -483,6 +527,120 @@ def _local_line_gap_m(
     coarse_xx, coarse_yy = np.meshgrid(coarse_x, coarse_y)
     coarse_gap = _local_line_gap_m_exact(coarse_xx, coarse_yy, pts_x, pts_y, line_id, lines)
     return _upsample_to_shape(coarse_gap, (ny, nx))
+
+
+def _cap_reach_inside_holes(
+    reach: np.ndarray, capped_gap: np.ndarray, tree_dist: np.ndarray, hull_mask: np.ndarray, cell_size_m: float
+) -> np.ndarray:
+    """The fill reach with the gap cap applied (_GAP_FILL_SPACINGS) -
+    everywhere except in the patches of too-far cells that are connected
+    to the outside of the survey, which keep the reach they had.
+
+    A patch is the cells that were filled so far and that the cap would
+    empty. If it touches ground that was already empty (outside the hull,
+    or the edge of the grid) it is not a hole but the outside reaching in,
+    and is left alone; if it is enclosed by cells the cap leaves filled,
+    it is a hole and is emptied."""
+    from scipy import ndimage
+
+    capped = np.maximum(2.0 * cell_size_m, _INTERIOR_FILL_FRACTION * capped_gap)
+    filled = hull_mask & (tree_dist <= reach)
+    too_far = filled & (tree_dist > capped)
+    if not too_far.any():
+        return capped
+    outside = np.pad(~filled, 1, constant_values=True)            # a ring of "outside" around the grid
+    labels, n = ndimage.label(np.pad(too_far, 1, constant_values=False) | outside, structure=np.ones((3, 3), dtype=bool))
+    outside_labels = np.unique(labels[outside])
+    open_to_outside = np.isin(labels, outside_labels)[1:-1, 1:-1] & too_far
+    return np.where(open_to_outside, reach, capped)
+
+
+def _local_line_spacing_m(
+    grid_x: np.ndarray,
+    grid_y: np.ndarray,
+    pts_x: np.ndarray,
+    pts_y: np.ndarray,
+    line_id: np.ndarray,
+    cell_size_m: float,
+    typical_line_spacing_m: float | None = None,
+) -> np.ndarray | None:
+    """The line spacing of the data nearest each grid cell - a property of
+    the lines, where _local_line_gap_m is a property of the cell.
+
+    Measured at the readings themselves: for a reading on one line, the
+    distance to the nearest reading of any other line. Each grid cell takes
+    that figure from its nearest reading, and then the largest such figure
+    within one and a half line spacings around it, so that a line flown
+    twice a few metres apart (whose readings are a few metres from "another
+    line") does not make the ground beside it look densely covered, and a
+    block flown at a wider spacing keeps its own, wider, figure.
+
+    Inside a hole in the data this stays what it is at the hole's rim -
+    the ordinary line spacing - while the cell's own gap to the two nearest
+    lines grows with the hole. Capping the one by the other
+    (_GAP_FILL_SPACINGS) is what lets a hole be recognised as one.
+    Returns None with fewer than two lines."""
+    from scipy import ndimage
+    from scipy.spatial import cKDTree
+
+    lines = np.unique(line_id)
+    if len(lines) < 2:
+        return None
+
+    # readings thinned to about one per cell along each line: the spacing
+    # is a line-scale quantity
+    ix = np.floor(pts_x / cell_size_m).astype(np.int64)
+    iy = np.floor(pts_y / cell_size_m).astype(np.int64)
+    ix -= ix.min()
+    iy -= iy.min()
+    line_index = np.searchsorted(lines, line_id).astype(np.int64)
+    key = (line_index * (int(ix.max()) + 1) + ix) * (int(iy.max()) + 1) + iy          # one per (line, cell)
+    _, first = np.unique(key, return_index=True)
+    sx, sy, sl = pts_x[first], pts_y[first], line_id[first]
+
+    samples = np.column_stack([sx, sy])
+    tree = cKDTree(samples)
+    # The nearest reading of another line: among each reading's k nearest
+    # neighbours, the first that is not on its own line. Most neighbours
+    # are on its own line (readings are far closer along a line than
+    # across), so k starts well above the handful that are and grows for
+    # the readings it was not enough for - those far from any other line.
+    # (One tree per line, each queried with every other reading, gave the
+    # same numbers on GaSaDo at twenty times the time: 2.6 s against 0.1 s.)
+    to_other_line = np.full(len(sx), np.inf)
+    pending = np.arange(len(sx))
+    k = min(len(sx), 16)
+    while len(pending):
+        dist, idx = tree.query(samples[pending], k=k, workers=-1)
+        dist, idx = dist.reshape(len(pending), -1), idx.reshape(len(pending), -1)
+        other = (sl[np.clip(idx, 0, len(sx) - 1)] != sl[pending][:, None]) & np.isfinite(dist)
+        found = other.any(axis=1)
+        first = np.argmax(other, axis=1)
+        to_other_line[pending[found]] = dist[found, first[found]]
+        pending = pending[~found]
+        if k >= len(sx):
+            break
+        k = min(len(sx), k * 4)
+    if not np.isfinite(to_other_line).any():
+        return None
+    to_other_line[~np.isfinite(to_other_line)] = np.nanmax(to_other_line[np.isfinite(to_other_line)])
+
+    ny, nx = grid_x.shape
+    if ny * nx <= _LOCAL_GAP_DOWNSAMPLE_MIN_CELLS:
+        cx, cy = grid_x, grid_y
+    else:
+        coarse_ny = max(2, int(round(ny / _LOCAL_GAP_DOWNSAMPLE_FACTOR)))
+        coarse_nx = max(2, int(round(nx / _LOCAL_GAP_DOWNSAMPLE_FACTOR)))
+        cx, cy = np.meshgrid(np.linspace(grid_x[0, 0], grid_x[0, -1], coarse_nx), np.linspace(grid_y[0, 0], grid_y[-1, 0], coarse_ny))
+    _, nearest = cKDTree(samples).query(np.column_stack([cx.ravel(), cy.ravel()]), workers=-1)
+    at_nearest = to_other_line[nearest].reshape(cx.shape)
+
+    step = max(abs(float(cx[0, 1] - cx[0, 0])) if cx.shape[1] > 1 else cell_size_m,
+               abs(float(cy[1, 0] - cy[0, 0])) if cx.shape[0] > 1 else cell_size_m)
+    reference = typical_line_spacing_m or float(np.median(to_other_line))
+    window = 2 * max(1, int(np.ceil(1.5 * reference / max(step, 1e-9)))) + 1
+    spacing = ndimage.maximum_filter(at_nearest, size=window, mode="nearest")
+    return spacing if spacing.shape == (ny, nx) else _upsample_to_shape(spacing, (ny, nx))
 
 
 def _local_line_gap_m_exact(
