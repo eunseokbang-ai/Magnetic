@@ -284,3 +284,70 @@ def test_an_observatory_record_is_used_as_it_is_while_a_field_log_is_still_despi
     r = client.post(f"/api/projects/{pid}/process", json={})
     assert r.status_code == 200, r.text
     assert r.json()["base_qc"]["skipped_for_observatory_record"] is False
+
+
+# ---------------------------------------------------------------- found in review
+
+def _drop_scalar(text: str, minutes) -> str:
+    """The same file with the F column replaced by the fill value on the
+    given minutes of the day (the scalar magnetometer was off; X/Y/Z ran on)."""
+    out = []
+    for ln in text.splitlines():
+        if ln[:2] == "20":
+            parts = ln.split()
+            hh, mm = int(parts[1][0:2]), int(parts[1][3:5])
+            if hh * 60 + mm in minutes:
+                parts[6] = "99999.00"
+                ln = f"{parts[0]} {parts[1]} {parts[2]}     " + "  ".join(parts[3:])
+        out.append(ln)
+    return "\r\n".join(out) + "\r\n"
+
+
+def test_minutes_missing_from_the_scalar_record_are_filled_from_the_components():
+    whole = iaga_day("2026-11-10", scalar_error=lambda m: np.full(len(m), -0.2))
+    holed = _drop_scalar(whole, set(range(180, 420)))            # 03-07 UTC: four hours without F
+    data, report = combine_observatory_files([("cyg20261110pmin.min", holed)])
+    day = report["days"][0]
+
+    assert day["n_points"] == 1440 and day["coverage_frac"] == 1.0
+    assert day["n_filled_from_vector"] == 240
+    assert day["scalar_disagreement"] is None
+    # the filled stretch is the field that was there, on the scalar record's level
+    full, _ = combine_observatory_files([("cyg20261110pmin.min", whole)])
+    assert np.abs(data.df["mag"].to_numpy() - full.df["mag"].to_numpy()).max() < 0.02
+
+
+def test_a_day_with_no_scalar_record_at_all_is_still_read_and_sits_on_the_other_days_level():
+    clean = iaga_day("2026-11-10", scalar_error=lambda m: np.full(len(m), -0.2))
+    no_scalar = _drop_scalar(iaga_day("2026-11-11", scalar_error=lambda m: np.full(len(m), -0.2)), set(range(1440)))
+    data, report = combine_observatory_files([("cyg20261110pmin.min", clean), ("cyg20261111pmin.min", no_scalar)])
+
+    assert [d["date"] for d in report["days"]] == ["2026-11-10", "2026-11-11"]
+    assert report["files_skipped"] == []
+    assert len(data.df) == 2 * 1440
+    # the file with no F at all is the vector field as it stands: 0.2 nT above the scalar level here,
+    # not the hundreds of nT a different observatory would be
+    second = data.df[data.df["timestamp"] >= "2026-11-11"]["mag"].to_numpy()
+    assert np.abs(second - vector_total(no_scalar).to_numpy()).max() < 0.02
+
+
+def test_flight_day_coverage_is_sent_again_when_the_flights_are_uploaded_after_the_base(client):
+    """Codex review, 2026-11-14: the coverage was worked out only when the
+    base was uploaded, so a base loaded first (or flights replaced later)
+    left the screen without it - or with the previous survey's."""
+    pid = client.post("/api/projects").json()["project_id"]
+    r = _upload_folder(client, pid, [("cyg20260723pmin.min", iaga_day("2026-07-23"))])
+    assert r.status_code == 200, r.text
+    assert r.json()["flight_coverage"] is None              # no flights yet: nothing to say
+
+    drone = FIXTURES / "sample_drone_survey.csv"            # flown 2026-07-24: not in the folder
+    r = client.post(f"/api/projects/{pid}/upload/drone", files={"files": (drone.name, drone.read_bytes(), "text/csv")})
+    assert r.status_code == 200, r.text
+    refreshed = r.json()["base_summary"]
+    assert refreshed["flight_coverage"] == [{"date": "2026-07-24", "covered_frac": 0.0}]
+    assert refreshed["source"]["distance_from_survey_km"] > 100
+
+    # and a project without a base gets no base summary with its flights
+    other = client.post("/api/projects").json()["project_id"]
+    r = client.post(f"/api/projects/{other}/upload/drone", files={"files": (drone.name, drone.read_bytes(), "text/csv")})
+    assert "base_summary" not in r.json()

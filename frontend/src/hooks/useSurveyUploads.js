@@ -41,6 +41,9 @@ export default function useSurveyUploads(app) {
       const id = await ensureProject();
       const summary = await api.uploadDrone(id, files, setDroneUploadProgress);
       setDroneSummary(summary);
+      // the base summary's flight-day coverage describes the flights it was
+      // worked out against; the server sends it again for the new ones
+      if (summary?.base_summary) setBaseSummary(summary.base_summary);
     } catch (e) {
       handleError(e);
     } finally {

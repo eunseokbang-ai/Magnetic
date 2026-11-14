@@ -80,3 +80,19 @@ describe("observatoryWarnings", () => {
     expect(observatoryWarnings(null)).toEqual([]);
   });
 });
+
+describe("observatoryWarnings: gaps in the scalar record", () => {
+  it("says which days had F filled from X/Y/Z", () => {
+    const summary = {
+      source: { type: "observatory_files", days: [
+        { date: "2026-11-10", coverage_frac: 1, scalar_disagreement: null, n_filled_from_vector: 240 },
+        { date: "2026-11-11", coverage_frac: 1, scalar_disagreement: null, n_filled_from_vector: 0 },
+      ] },
+    };
+    const w = observatoryWarnings(summary);
+    expect(w).toHaveLength(1);
+    expect(w[0].level).toBe("info");
+    expect(w[0].text).toContain("11-10 (240개)");
+    expect(w[0].text).not.toContain("11-11");
+  });
+});

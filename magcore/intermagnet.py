@@ -138,14 +138,18 @@ def parse_iaga2002(text: str) -> IagaObservatoryData:
     mag = _total_field(arrays)
     df = pd.DataFrame({"timestamp": pd.to_datetime(timestamps), "mag": mag})
     df = df.dropna(subset=["mag"]).sort_values("timestamp").reset_index(drop=True)
-    if df.empty:
-        raise IagaParseError("총자력 계산 후 유효한 데이터가 남지 않았습니다 (결측값 비율이 너무 높음).")
 
     df_vector = None
     vector_only = {c: v for c, v in arrays.items() if c != "F"}
     if "F" in arrays and ({"X", "Y", "Z"}.issubset(vector_only) or {"H", "Z"}.issubset(vector_only)):
         df_vector = pd.DataFrame({"timestamp": pd.to_datetime(timestamps), "mag": _total_field(vector_only)})
         df_vector = df_vector.dropna(subset=["mag"]).sort_values("timestamp").reset_index(drop=True)
+    if df.empty and df_vector is not None and not df_vector.empty:
+        # the scalar magnetometer recorded nothing (F is all fill values)
+        # but the components are there: the file still has a total field
+        df, df_vector = df_vector, None
+    if df.empty:
+        raise IagaParseError("총자력 계산 후 유효한 데이터가 남지 않았습니다 (결측값 비율이 너무 높음).")
 
     return replace(_station_from_header(header), reported=reported, df=df, df_vector=df_vector)
 
@@ -214,32 +218,69 @@ def _parse_float(value: str | None) -> float | None:
 _SCALAR_VECTOR_DISAGREEMENT_NT = 1.0
 
 
-def _prefer_vector_on_disturbed_days(data: IagaObservatoryData) -> tuple[pd.DataFrame, dict]:
-    """The file's (timestamp, mag) with each day whose scalar F disagrees
-    with the vector components replaced by the vector-derived total field,
-    shifted by that day's median difference so the day keeps the scalar
-    record's level. Returns the frame and, per replaced day (ISO date), the
-    size of the disagreement."""
+# Fewer minutes than this with both a scalar and a vector reading and the
+# day's difference between the two is not measured from that day.
+_MIN_SCALAR_VECTOR_OVERLAP = 30
+
+
+def _scalar_and_vector(data: IagaObservatoryData) -> pd.DataFrame:
+    """The file as (timestamp, mag, mag_vector): the total field it reports
+    and, where the file also carries the components, the total field
+    computed from them. Either may be missing at a given time - a scalar
+    magnetometer that was off for an hour leaves fill values in F while
+    X/Y/Z run on."""
+    f = data.df[["timestamp", "mag"]]
     if data.df_vector is None or data.df_vector.empty:
-        return data.df, {}
-    both = data.df.merge(data.df_vector, on="timestamp", how="left", suffixes=("", "_vector"))
-    diff = both["mag"] - both["mag_vector"]
-    day = both["timestamp"].dt.normalize()
-    replaced: dict[str, dict] = {}
-    for d, idx in both.groupby(day).groups.items():
+        return f.assign(mag_vector=np.nan)
+    v = data.df_vector.rename(columns={"mag": "mag_vector"})
+    return f.merge(v, on="timestamp", how="outer").sort_values("timestamp", kind="stable").reset_index(drop=True)
+
+
+def _reconcile_scalar_with_vector(rows: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """One total-field value per row from the scalar and the vector-derived
+    columns, day by day (`rows` has timestamp, mag, mag_vector, day):
+
+      - a day whose scalar record disagrees with the vector one
+        (_SCALAR_VECTOR_DISAGREEMENT_NT) is taken from the vector one;
+      - on any other day the scalar record is used, and minutes it is
+        missing are filled from the vector one.
+
+    Vector values are shifted by the day's median (scalar - vector), so the
+    record keeps the scalar level throughout; a day with too little overlap
+    to measure that takes the median of the other days' (zero when no day
+    has one - then everything is on the vector level and still consistent).
+
+    Returns the rows that ended up with a value, and per day (ISO date)
+    what was done: {"scalar_disagreement": {...} | None, "n_from_vector": n}."""
+    rows = rows.copy()
+    diff = rows["mag"] - rows["mag_vector"]
+    groups = rows.groupby("day").groups
+    offsets: dict = {}
+    for day, idx in groups.items():
         dd = diff.loc[idx].dropna()
-        if len(dd) < 30:
-            continue
-        offset = float(dd.median())
-        departure = (dd - offset).abs()
-        p95 = float(departure.quantile(0.95))
-        if p95 <= _SCALAR_VECTOR_DISAGREEMENT_NT:
-            continue
-        usable = both.loc[idx, "mag_vector"].notna()
-        rows = usable[usable].index
-        both.loc[rows, "mag"] = both.loc[rows, "mag_vector"] + offset
-        replaced[d.date().isoformat()] = {"p95_nt": p95, "max_nt": float(departure.max())}
-    return both[["timestamp", "mag"]], replaced
+        if len(dd) >= _MIN_SCALAR_VECTOR_OVERLAP:
+            offsets[day] = float(dd.median())
+    fallback = float(np.median(list(offsets.values()))) if offsets else 0.0
+
+    done: dict[str, dict] = {}
+    for day, idx in groups.items():
+        offset = offsets.get(day, fallback)
+        has_vector = rows.loc[idx, "mag_vector"].notna()
+        disagreement = None
+        if day in offsets:
+            departure = (diff.loc[idx].dropna() - offset).abs()
+            p95 = float(departure.quantile(0.95))
+            if p95 > _SCALAR_VECTOR_DISAGREEMENT_NT:
+                disagreement = {"p95_nt": p95, "max_nt": float(departure.max())}
+        take = has_vector if disagreement is not None else (has_vector & rows.loc[idx, "mag"].isna())
+        take_idx = take[take].index
+        rows.loc[take_idx, "mag"] = rows.loc[take_idx, "mag_vector"] + offset
+        done[day.date().isoformat()] = {
+            "scalar_disagreement": disagreement,
+            # minutes the scalar record did not have, when it was not set aside as a whole
+            "n_filled_from_vector": 0 if disagreement is not None else int(len(take_idx)),
+        }
+    return rows[rows["mag"].notna()].reset_index(drop=True), done
 
 
 def combine_observatory_files(files: list[tuple[str, str]]) -> tuple[IagaObservatoryData, dict]:
@@ -260,12 +301,13 @@ def combine_observatory_files(files: list[tuple[str, str]]) -> tuple[IagaObserva
     other is reported as not used.
 
     A day on which the file's scalar F and its own X/Y/Z disagree is taken
-    from X/Y/Z instead - see _prefer_vector_on_disturbed_days for the day
-    that made this necessary.
+    from X/Y/Z instead, and minutes the scalar record is missing are filled
+    from X/Y/Z - see _reconcile_scalar_with_vector, and the note at
+    _SCALAR_VECTOR_DISAGREEMENT_NT for the day that made this necessary.
 
     The report says, per day, which file supplied it, its sampling interval,
     how much of the day is present (missing minutes are stored as 99999 and
-    dropped by parse_iaga2002) and whether X/Y/Z stood in for F."""
+    dropped by parse_iaga2002) and where X/Y/Z stood in for F."""
     parsed: list[tuple[str, IagaObservatoryData, dict]] = []
     skipped: list[dict] = []
     for name, text in files:
@@ -290,12 +332,8 @@ def combine_observatory_files(files: list[tuple[str, str]]) -> tuple[IagaObserva
         )
 
     frames = []
-    vector_days: dict[tuple[int, str], dict] = {}
     for i, (_, data, _) in enumerate(parsed):
-        f, replaced = _prefer_vector_on_disturbed_days(data)
-        f = f.copy()
-        for d, info in replaced.items():
-            vector_days[(i, d)] = info
+        f = _scalar_and_vector(data)
         f["file"] = i
         f["day"] = f["timestamp"].dt.normalize()
         frames.append(f)
@@ -306,16 +344,17 @@ def combine_observatory_files(files: list[tuple[str, str]]) -> tuple[IagaObserva
     chosen = dict(zip(best["day"], best["file"]))
     rows = rows[rows["file"] == rows["day"].map(chosen)]
     rows = rows.sort_values("timestamp", kind="stable").drop_duplicates("timestamp", keep="first").reset_index(drop=True)
+    rows, reconciled = _reconcile_scalar_with_vector(rows)
 
     days = []
     for day, part in rows.groupby("day"):
         step = part["timestamp"].diff().dt.total_seconds().median() if len(part) > 1 else float("nan")
         expected = 86400.0 / step if step and step > 0 else float("nan")
-        file_index = int(part["file"].iloc[0])
-        name, _, header = parsed[file_index]
+        name, _, header = parsed[int(part["file"].iloc[0])]
         days.append({
-            # set when the day's scalar F was disturbed and X/Y/Z was used
-            "scalar_disagreement": vector_days.get((file_index, day.date().isoformat())),
+            # scalar_disagreement: set when the day's scalar F was disturbed and X/Y/Z was used;
+            # n_filled_from_vector: minutes missing from F that X/Y/Z supplied
+            **reconciled[day.date().isoformat()],
             "date": day.date().isoformat(),
             "file": name,
             "n_points": int(len(part)),

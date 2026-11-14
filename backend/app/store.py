@@ -470,8 +470,8 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
         window = self._BASE_COVER_WINDOW.to_timedelta64()
         before = (i > 0) & (dt - bt[np.clip(i - 1, 0, len(bt) - 1)] <= window)
         after = (i < len(bt)) & (bt[np.clip(i, 0, len(bt) - 1)] - dt <= window)
-        covered = pd.Series(before & after).groupby(self.drone_raw["timestamp"].dt.date.to_numpy()).mean()
-        return [{"date": d.isoformat(), "covered_frac": float(f)} for d, f in covered.items()]
+        covered = pd.Series(before & after).groupby(self.drone_raw["timestamp"].dt.normalize().to_numpy()).mean()
+        return [{"date": pd.Timestamp(d).date().isoformat(), "covered_frac": float(f)} for d, f in covered.items()]
 
     def get_base_timeseries(self) -> dict:
         """Raw vs QC-corrected (transient-trimmed + despiked) base-station

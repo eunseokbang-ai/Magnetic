@@ -288,6 +288,13 @@ async def upload_drone(project_id: str, files: list[UploadFile] = File(...)):
         buf.name = f.filename or ""        # one format keeps its date in the file name (see drone_loader)
         buffers.append(buf)
     summary = project.load_drone(buffers)
+    if project.base_raw is not None:
+        # What the base summary says about the flights - which flight days
+        # it covers, how far the observatory is from the survey - was worked
+        # out against the drone data that was there when the base was
+        # loaded. New flights make it stale, and a stale "every flight day
+        # is covered" is worse than none.
+        summary = {**summary, "base_summary": project.base_summary()}
     return summary
 
 

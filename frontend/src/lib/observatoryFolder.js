@@ -57,6 +57,13 @@ export function observatoryWarnings(summary) {
       });
     }
   }
+  const filled = (source.days || []).filter((d) => d.n_filled_from_vector > 0);
+  if (filled.length > 0) {
+    out.push({
+      level: "info",
+      text: `총자력(F) 값이 빠진 구간을 같은 파일의 X·Y·Z로 메운 날: ${filled.map((d) => `${d.date.slice(5)} (${d.n_filled_from_vector}개)`).join(", ")}`,
+    });
+  }
   if ((source.files_not_used || []).length > 0) {
     out.push({ level: "info", text: `같은 날의 더 촘촘한 파일이 있어 쓰지 않은 파일: ${source.files_not_used.join(", ")}` });
   }

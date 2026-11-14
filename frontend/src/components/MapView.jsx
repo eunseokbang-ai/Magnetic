@@ -992,7 +992,7 @@ function BoundsWatcher({ onBoundsChange }) {
 // points 1 m apart need room too. Each layer says how deep its own tiles
 // go (maxNativeZoom); past that Leaflet enlarges the deepest tile it has
 // instead of asking the service for tiles that do not exist.
-export const MAP_MAX_ZOOM = 24;
+const MAP_MAX_ZOOM = 24;
 const BASEMAP_NATIVE_ZOOM = { osm: 19, esri: 18, google: 20, esriOffline: 18, geology: 18 };
 
 const GEOLOGY_LAYERS = [
