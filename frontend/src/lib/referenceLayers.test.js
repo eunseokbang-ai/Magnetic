@@ -38,14 +38,21 @@ describe("layers saved with a project", () => {
 
   it("come back in the saved order with their settings", () => {
     const { layers } = layersFromDescriptors(descriptors);
-    expect(layers.map((l) => [l.type, l.name])).toEqual([["raster", "정사영상"], [undefined, "geology.tif"], ["vector", "drill"]]);
+    expect(layers.filter((l) => !l.unavailable).map((l) => [l.type, l.name])).toEqual([["raster", "정사영상"], [undefined, "geology.tif"], ["vector", "drill"]]);
     expect(layers[1]).toMatchObject({ opacity: 0.35, visible: false });
     expect(layers[0].raster_layer_id).toBe("r9"); // the id this server run issued, not the saved one
   });
 
   it("a layer that could not be reconnected is named, not silently dropped", () => {
     const { layers, message } = layersFromDescriptors(descriptors);
-    expect(layers.some((l) => l.name === "gone")).toBe(false);
+    // kept in the list, in its place, marked as not connected - and not drawable
+    expect(layers.map((l) => l.name)).toEqual(["정사영상", "geology.tif", "gone", "drill"]);
+    const gone = layers.find((l) => l.name === "gone");
+    expect(gone).toMatchObject({ type: "tiles", path: "E:\\tiles", unavailable: "폴더를 찾을 수 없습니다" });
+    expect(gone.tile_layer_id).toBeUndefined();
+    // so the list the project is told about still carries its path: one
+    // session without the disk does not make the project forget the layer
+    expect(layerSyncState(layers).find((l) => l.name === "gone")).toMatchObject({ type: "tiles", path: "E:\\tiles" });
     expect(message).toContain("gone");
     expect(message).toContain("폴더를 찾을 수 없습니다");
     expect(layersFromDescriptors(descriptors.filter((d) => !d.error)).message).toBeNull();

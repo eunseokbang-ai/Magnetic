@@ -10,7 +10,7 @@ import { DEFAULT_ANOMALY_CANDIDATE_PARAMS, DEFAULT_STRUCTURE_SCAN_PARAMS } from 
 // it returned and returns everything it declares.
 export default function useStructureRemoval(app) {
   const {
-    _afterSmoothingApplied, handleError, projectId, setError, setSmoothHistory,
+    _afterSmoothingApplied, handleError, projectId, recordSmoothing, setError,
   } = app;
 
   const [structureScanParams, setStructureScanParams] = useState(DEFAULT_STRUCTURE_SCAN_PARAMS);
@@ -183,9 +183,7 @@ export default function useStructureRemoval(app) {
         await _removeStructuresByModel(polygons, depthHints);
       } else {
         const summary = await api.applySmoothing(projectId, { mode: "polygons", polygons });
-        if (Array.isArray(summary.manual_smooth_point_ids)) {
-          setSmoothHistory((prev) => [...prev, summary.manual_smooth_point_ids]);
-        }
+        recordSmoothing(summary);
         await _afterSmoothingApplied(summary);
       }
       // Removing a candidate is itself a decision about it, so it goes
@@ -237,9 +235,7 @@ export default function useStructureRemoval(app) {
       }
       if (polygons.length === 0) return;
       const summary = await api.applySmoothing(projectId, { mode: "polygons", polygons });
-      if (Array.isArray(summary.manual_smooth_point_ids)) {
-        setSmoothHistory((prev) => [...prev, summary.manual_smooth_point_ids]);
-      }
+      recordSmoothing(summary);
       await _afterSmoothingApplied(summary);
     } catch (e) {
       handleError(e);

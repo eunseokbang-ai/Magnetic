@@ -45,6 +45,11 @@ export function rasterLayer(resp) {
 // A saved layer as the backend hands it back on load / reopen -> a row.
 export function layerFromDescriptor(d) {
   const base = { id: newLayerId(), name: d.name, opacity: d.opacity ?? 1, visible: d.visible ?? true };
+  if (d.error) {
+    // could not be connected this time (an unplugged disk, a moved folder):
+    // kept as a row that is not drawn, with what the project knows of it
+    return { ...base, type: d.type, path: d.path, scheme: d.scheme, unavailable: d.error };
+  }
   if (d.type === "vector") {
     return { ...base, type: "vector", features: d.features, bounds: d.bounds, n_points: d.n_points, n_lines: d.n_lines, n_polygons: d.n_polygons };
   }
@@ -66,7 +71,11 @@ export function layerFromDescriptor(d) {
 export function layersFromDescriptors(descriptors) {
   const lost = descriptors.filter((d) => d.error);
   return {
-    layers: descriptors.filter((d) => !d.error).map(layerFromDescriptor),
+    // The ones that could not be connected stay in the list (not drawn).
+    // Dropped from it, as they were, the list sync half a second later
+    // told the project they were gone, and the next save lost their paths:
+    // one session without the external disk and the layer was forgotten.
+    layers: descriptors.map(layerFromDescriptor),
     message: lost.length ? `다시 연결하지 못한 참조 레이어: ${lost.map((d) => `${d.name} — ${d.error}`).join(" / ")}` : null,
   };
 }

@@ -160,19 +160,28 @@ def run_euler_deconvolution(
             else:
                 z_v = np.zeros(n_valid)
 
-            A = np.column_stack([gx_v, gy_v, gz_v, np.full(n_valid, structural_index)])
+            # With a structural index of 0 (a contact) the background term
+            # N*B drops out of Euler's equation: its column is all zeros
+            # and the background cannot be solved for. Kept in, the system
+            # has rank 3 at most and every window was thrown away by the
+            # rank test below - the "0 - 접촉면/단층" choice in the panel
+            # returned no solutions whatever the data. So it is left out,
+            # and the three source coordinates are solved on their own.
+            n_unknowns = 4 if structural_index != 0 else 3
+            A = np.column_stack([gx_v, gy_v, gz_v, np.full(n_valid, structural_index)])[:, :n_unknowns]
             b = x_v * gx_v + y_v * gy_v + z_v * gz_v + structural_index * t_v
 
             try:
                 sol, residuals, rank, _ = np.linalg.lstsq(A, b, rcond=None)
             except np.linalg.LinAlgError:
                 continue
-            if rank < 4:
+            if rank < n_unknowns:
                 continue
 
-            x0, y0, z0, base_level = sol
+            x0, y0, z0 = sol[:3]
+            base_level = sol[3] if n_unknowns == 4 else float("nan")
             resid_vec = A @ sol - b
-            dof = n_valid - 4
+            dof = n_valid - n_unknowns
             if dof <= 0:
                 continue
             rms = float(np.sqrt(np.sum(resid_vec**2) / dof))

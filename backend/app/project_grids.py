@@ -55,7 +55,7 @@ from magcore.trend import robust_trend_surface, separate_regional
 from pyproj import Transformer
 from magcore.export_formats import ExportError, geotiff_grid, geotiff_to_gpkg, grid_to_xyz_in_crs, reproject_geotiff
 from magcore.uncertainty import derived_confidence
-from .models import TransformConfidenceRequest
+from .models import DEFAULT_GRID_METHOD, TransformConfidenceRequest
 from .models import DisplayBoundaryRequest, GridConfidenceRequest, GridRequest, TransformRequest
 from .project_common import (
     OverlayState,
@@ -308,7 +308,10 @@ class GridMixin:
         self,
         value: str,
         cell_size_m: float,
-        method: str = "spline",
+        # the screen's default (models.DEFAULT_GRID_METHOD has the
+        # measurements): "spline" here made the report grid its own map,
+        # smoothed far more than the one on screen
+        method: str = DEFAULT_GRID_METHOD,
         max_distance_m: float | None = None,
         along_line_smooth: bool = True,
         along_line_smooth_wavelength_m: float | None = None,
@@ -332,7 +335,12 @@ class GridMixin:
         # would let an explicit call collide with an auto call that
         # resolves to the same number and incorrectly reuse its result.
         key = (value, cell_size_m, method, max_distance_m, resolved_max_distance, effective_wavelength)
-        cached = _lru_get(self.grid_cache, key)
+        # The cache as it is now. An edit made while this grid is being
+        # computed replaces self.grid_cache with a new dict
+        # (_invalidate_derived); storing the result in the dict taken here
+        # then puts it in the discarded one, not in front of the next request.
+        cache = self.grid_cache
+        cached = _lru_get(cache, key)
         if cached is not None:
             return cached
         if self.processed is None:
@@ -357,7 +365,7 @@ class GridMixin:
             along_line_smooth_wavelength_m=effective_wavelength,
             typical_line_spacing_m=self.line_spacing_m,
         )
-        _lru_put(self.grid_cache, key, result, _GRID_CACHE_MAX_ENTRIES)
+        _lru_put(cache, key, result, _GRID_CACHE_MAX_ENTRIES)
         return result
 
     def _altitude_warning(self, transform: str | None = None) -> str | None:
@@ -667,7 +675,8 @@ class GridMixin:
             getattr(req, "equivalent_source_factor", None),
         )
         cache_key = cache_key + (getattr(req, "boundary_continuation", True),)
-        cached = _lru_get(self.transform_cache, cache_key)
+        cache = self.transform_cache          # see _grid_for: not the dict an edit swaps in meanwhile
+        cached = _lru_get(cache, cache_key)
         if cached is not None:
             return cached
         values, symmetric = self._compute_transform_values(grid, req)
@@ -677,7 +686,7 @@ class GridMixin:
         # has already masked exactly these cells.
         values = np.where(np.isnan(grid.values), np.nan, values)
         result = (self._post_filter_transform(values, grid, req), symmetric)
-        _lru_put(self.transform_cache, cache_key, result, _TRANSFORM_CACHE_MAX_ENTRIES)
+        _lru_put(cache, cache_key, result, _TRANSFORM_CACHE_MAX_ENTRIES)
         return result
 
     def _maybe_pre_level(self, grid: GridResult, req) -> GridResult:

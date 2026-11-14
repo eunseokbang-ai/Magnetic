@@ -2,10 +2,18 @@
 layers such as geology maps, rendered the same way as our own grid overlays
 (PNG data URL + lat/lon bounding box for Leaflet's ImageOverlay).
 
-The source raster keeps its own pixel grid; only the four corners are
-reprojected to WGS84 to get an axis-aligned bounding box. That matches how
-processing/render.py handles our own grids and is a good approximation as
-long as the source CRS isn't heavily rotated relative to north.
+The raster is resampled into Web Mercator (EPSG:3857), the projection the
+map itself is drawn in, and the picture is placed by the bounds of that
+resampled raster. Leaflet's ImageOverlay stretches a picture between two
+corners along the map's own axes, so only a picture whose rows run exactly
+east-west on the map lands where it belongs.
+
+Until 2026-11 the raster's own pixel grid was kept and only its corners
+were converted. Grid north of a projected raster is not map north: the two
+differ by the convergence, (longitude - central meridian) x sin(latitude) -
+1.7 degrees for a UTM zone 52 raster at 126 E, 34.5 N (GaSaDo), which
+across a 4 km picture is 120 m between where a corner was drawn and where
+it is. A raster stored rotated was off by its whole rotation.
 """
 from __future__ import annotations
 
@@ -15,7 +23,8 @@ from io import BytesIO
 import numpy as np
 import rasterio
 from PIL import Image
-from rasterio.enums import Resampling
+from rasterio.enums import ColorInterp, Resampling
+from rasterio.vrt import WarpedVRT
 from rasterio.warp import transform_bounds
 
 MAX_DIMENSION_PX = 2000
@@ -37,15 +46,22 @@ def _render(src, name: str) -> dict:
     if src.crs is None:
         raise OverlayImageError("GeoTIFF에 좌표계(CRS) 정보가 없습니다 (좌표화되지 않은 이미지).")
 
-    height, width = src.height, src.width
-    scale = min(1.0, MAX_DIMENSION_PX / max(height, width))
-    out_height = max(1, round(height * scale))
-    out_width = max(1, round(width * scale))
+    # a palette or single-band raster holds codes or measurements: nearest, never a blend of two
+    resampling = Resampling.nearest if src.count == 1 else Resampling.bilinear
+    has_alpha = ColorInterp.alpha in src.colorinterp
+    with WarpedVRT(src, crs="EPSG:3857", resampling=resampling, add_alpha=not has_alpha) as vrt:
+        height, width = vrt.height, vrt.width
+        scale = min(1.0, MAX_DIMENSION_PX / max(height, width))
+        out_height = max(1, round(height * scale))
+        out_width = max(1, round(width * scale))
 
-    rgba = _read_rgba(src, out_height, out_width)
+        rgba = _read_rgba(src, out_height, out_width, reader=vrt)
+        # the corners of the resampled picture that the source does not reach
+        footprint = vrt.dataset_mask(out_shape=(out_height, out_width)) > 0
+        rgba[..., 3] = np.where(footprint, rgba[..., 3], 0)
 
-    b = src.bounds
-    west, south, east, north = transform_bounds(src.crs, "EPSG:4326", b.left, b.bottom, b.right, b.top)
+        b = vrt.bounds
+        west, south, east, north = transform_bounds("EPSG:3857", "EPSG:4326", b.left, b.bottom, b.right, b.top)
 
     image = Image.fromarray(rgba, mode="RGBA")
     buf = BytesIO()
@@ -61,11 +77,15 @@ def _render(src, name: str) -> dict:
     }
 
 
-def _read_rgba(src, out_height: int, out_width: int) -> np.ndarray:
+def _read_rgba(src, out_height: int, out_width: int, reader=None) -> np.ndarray:
+    """RGBA pixels at the output size. `reader` is what the pixels are read
+    from (the raster resampled onto the map's grid); the band count, colour
+    table and nodata value are the source's."""
+    reader = reader if reader is not None else src
     count = src.count
 
     if count == 1:
-        band = src.read(1, out_shape=(out_height, out_width), resampling=Resampling.nearest)
+        band = reader.read(1, out_shape=(out_height, out_width), resampling=Resampling.nearest)
         colormap = _try_read_colormap(src)
         nodata = src.nodata
 
@@ -95,7 +115,7 @@ def _read_rgba(src, out_height: int, out_width: int) -> np.ndarray:
         return np.stack([gray, gray, gray, alpha], axis=-1)
 
     n_read = min(count, 4)
-    bands = src.read(list(range(1, n_read + 1)), out_shape=(n_read, out_height, out_width), resampling=Resampling.bilinear)
+    bands = reader.read(list(range(1, n_read + 1)), out_shape=(n_read, out_height, out_width), resampling=Resampling.bilinear)
     bands_u8 = _to_uint8(bands)
 
     nodata = src.nodata

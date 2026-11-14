@@ -76,7 +76,15 @@ def _kml_geometries(elem) -> list[tuple[str, list[list[float]]]]:
             if c is not None and c.text:
                 pts = _parse_coords(c.text)
                 if len(pts) >= 3:
-                    out.append(("Polygon", pts))
+                    # the rings cut out of it (a lake in a geology unit, a
+                    # property inside a permit): kept beside the outline
+                    holes = []
+                    for inner in (x for x in g.iter() if _local(x.tag) == "innerBoundaryIs"):
+                        ci = next((x for x in inner.iter() if _local(x.tag) == "coordinates"), None)
+                        ring = _parse_coords(ci.text) if ci is not None and ci.text else []
+                        if len(ring) >= 3:
+                            holes.append(ring)
+                    out.append(("Polygon", pts, holes) if holes else ("Polygon", pts))
     return out
 
 
@@ -100,9 +108,13 @@ def _from_kml(text: str) -> list[dict]:
             elif _local(ext.tag) == "SimpleData" and ext.get("name"):
                 props[ext.get("name")] = (ext.text or "").strip()
         geoms = _kml_geometries(pm)
-        for i, (gtype, pts) in enumerate(geoms):
+        for i, geom in enumerate(geoms):
+            gtype, pts = geom[0], geom[1]
             label = name if len(geoms) == 1 or not name else f"{name} #{i + 1}"
-            features.append({"name": label, "geometry": gtype, "coordinates": pts, "properties": props})
+            feature = {"name": label, "geometry": gtype, "coordinates": pts, "properties": props}
+            if len(geom) > 2 and geom[2]:
+                feature["holes"] = geom[2]
+            features.append(feature)
     return features
 
 
@@ -133,13 +145,18 @@ def _from_geojson(text: str) -> list[dict]:
         elif gtype == "MultiLineString":
             parts = [("LineString", c) for c in coords]
         elif gtype == "Polygon":
-            parts = [("Polygon", coords[0])]
+            parts = [("Polygon", coords[0], coords[1:])]
         elif gtype == "MultiPolygon":
-            parts = [("Polygon", p[0]) for p in coords]
-        for i, (t, pts) in enumerate(parts):
+            parts = [("Polygon", p[0], p[1:]) for p in coords]
+        for i, part in enumerate(parts):
+            t, pts = part[0], part[1]
             label = name if len(parts) == 1 else f"{name} #{i + 1}"
-            feats.append({"name": label, "geometry": t, "coordinates": [[float(c[1]), float(c[0])] for c in pts],
-                          "properties": {k2: v for k2, v in props.items() if isinstance(v, (str, int, float, bool)) or v is None}})
+            feat = {"name": label, "geometry": t, "coordinates": [[float(c[1]), float(c[0])] for c in pts],
+                    "properties": {k2: v for k2, v in props.items() if isinstance(v, (str, int, float, bool)) or v is None}}
+            holes = [[[float(c[1]), float(c[0])] for c in ring] for ring in (part[2] if len(part) > 2 else []) if len(ring) >= 3]
+            if holes:
+                feat["holes"] = holes          # [lat, lon] rings cut out of the outline
+            feats.append(feat)
     return feats
 
 

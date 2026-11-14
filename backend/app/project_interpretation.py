@@ -375,13 +375,21 @@ class InterpretationMixin:
         thd_grid = total_horizontal_derivative(grid.values, grid.cell_size_m)
         finite_mask = np.isfinite(grid.values)
 
+        # Only layers made from the readings as they are now. Lineaments,
+        # contacts or an inversion from before the last edit describe a
+        # different field than the analytic signal computed just above;
+        # scoring the two together gave a map that was neither.
         lineament_points = None
-        if self.lineament_summary_cache and self.lineament_summary_cache.get("available"):
+        if (self.lineament_summary_cache and self.lineament_summary_cache.get("available")
+                and not self.is_stale("lineament_summary_cache")):
             lineament_points = [p for l in self.lineament_summary_cache["lineaments"] for p in l["points_latlon"]]
         contact_points = None
-        if self.contact_summary_cache and self.contact_summary_cache.get("available"):
+        if (self.contact_summary_cache and self.contact_summary_cache.get("available")
+                and not self.is_stale("contact_summary_cache")):
             contact_points = [p for c in self.contact_summary_cache["contacts"] for p in c["points_latlon"]]
-        susceptibility_grid = self._near_surface_susceptibility_grid(grid.easting, grid.northing)
+        susceptibility_grid = (
+            None if self.is_stale("inversion_result") else self._near_surface_susceptibility_grid(grid.easting, grid.northing)
+        )
 
         result = compute_prospectivity(
             asa_grid,

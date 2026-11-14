@@ -166,7 +166,30 @@ def _profile(s: np.ndarray, v: np.ndarray, edges: np.ndarray) -> np.ndarray:
     return out
 
 
-def _running_trend(values: np.ndarray, window: int, poly_order: int = 2, n_iter: int = 3) -> np.ndarray:
+def _line_positions(ordered: list, line_cross: dict) -> np.ndarray:
+    """Where each line of `ordered` sits across the survey, in units of the
+    typical line spacing (so on evenly spaced lines it is 0, 1, 2, ... and
+    the trend windows mean what they always did).
+
+    The trend is a function of this, not of the line's rank. The two are
+    the same until a line is missing - one excluded as bad, one never
+    flown: the lines either side of the gap are then two spacings apart,
+    the field between them has changed twice as much, and a trend fitted
+    against 0, 1, 2, ... reads that as a kink in the levels and "corrects"
+    the lines around it. On 20 lines with one missing and nothing but a
+    regional gradient of 1 nT per line spacing, that put up to 0.35 nT
+    (rms 0.12) of the gradient into the corrections - and ten times that
+    on ten times the gradient; against the real positions it is zero."""
+    cross = np.array([line_cross[lid] for lid in ordered], dtype=float)
+    steps = np.diff(cross)
+    steps = steps[steps > 1e-6]
+    spacing = float(np.median(steps)) if len(steps) else 1.0
+    return (cross - cross[0]) / spacing
+
+
+def _running_trend(
+    values: np.ndarray, window: int, poly_order: int = 2, n_iter: int = 3, positions: np.ndarray | None = None
+) -> np.ndarray:
     """Robust local polynomial trend across the line sequence: for each
     line, fit a low-order polynomial to the levels of the lines around it
     and take its value there. Windows shrink at the ends, so every line
@@ -193,11 +216,12 @@ def _running_trend(values: np.ndarray, window: int, poly_order: int = 2, n_iter:
     """
     n = len(values)
     half = max(1, window // 2)
-    positions = np.arange(n, dtype=float)
+    if positions is None:
+        positions = np.arange(n, dtype=float)
     out = np.empty(n)
     for i in range(n):
         lo, hi = max(0, i - half), min(n, i + half + 1)
-        xs = positions[lo:hi] - i
+        xs = positions[lo:hi] - positions[i]
         ys = values[lo:hi]
         # Leave at least 2 degrees of freedom: a polynomial with as many
         # coefficients as points interpolates them exactly, which would
@@ -308,14 +332,14 @@ def _chain(deltas_row: np.ndarray) -> np.ndarray:
     return -np.concatenate([[0.0], np.nancumsum(np.where(np.isfinite(deltas_row), deltas_row, 0.0))])
 
 
-def _corrections_for_window(deltas: np.ndarray, trend_window_lines: int) -> np.ndarray:
+def _corrections_for_window(deltas: np.ndarray, trend_window_lines: int, positions: np.ndarray | None = None) -> np.ndarray:
     """Per-segment, per-line corrections at one trend window: chain the
     pairwise differences into levels, subtract the local trend, and negate
     what's left. Demeaned so the survey's overall level is unchanged."""
     corrections = np.zeros_like(deltas, shape=(deltas.shape[0], deltas.shape[1] + 1))
     for k in range(deltas.shape[0]):
         levels = _chain(deltas[k])
-        jitter = levels - _running_trend(levels, trend_window_lines)
+        jitter = levels - _running_trend(levels, trend_window_lines, positions=positions)
         corrections[k] = -(jitter - np.mean(jitter))
     return corrections
 
@@ -467,7 +491,8 @@ def compute_statistical_leveling(
     warnings: list[str] = []
     # Corrections per segment, then reduced to a constant (order=0) or a
     # straight line in s (order=1) per survey line.
-    corrections = _corrections_for_window(deltas, trend_window_lines)
+    positions = _line_positions(ordered, line_cross)
+    corrections = _corrections_for_window(deltas, trend_window_lines, positions)
 
     # Widening the trend window past what the geology supports is the one
     # way this correction can do real damage: once a local quadratic can no
@@ -479,7 +504,7 @@ def compute_statistical_leveling(
     # survey without it the correction balloons with the window. So
     # compare against the narrowest supported window and say so.
     if trend_window_lines > _MIN_TREND_WINDOW:
-        reference = _corrections_for_window(deltas, _MIN_TREND_WINDOW)
+        reference = _corrections_for_window(deltas, _MIN_TREND_WINDOW, positions)
         ref_rms = float(np.sqrt(np.mean(reference**2)))
         this_rms = float(np.sqrt(np.mean(corrections**2)))
         if ref_rms > 1e-9 and this_rms / ref_rms > _WINDOW_STABILITY_RATIO:

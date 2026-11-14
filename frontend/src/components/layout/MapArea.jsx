@@ -51,6 +51,26 @@ export default function MapArea() {
           🛠
         </button>
       </div>
+      {(processSummary?.stale_results?.length > 0 || processSummary?.edit_notices?.length > 0) && (
+        <div
+          data-testid="data-notices"
+          style={{
+            position: "absolute", top: 8, left: "50%", transform: "translateX(-50%)", zIndex: 1200, maxWidth: "70%",
+            background: "#fff7e6", border: "1px solid #e0b252", borderRadius: 6, padding: "6px 10px", fontSize: 12,
+            color: "#7a4b00", boxShadow: "0 1px 4px rgba(0,0,0,0.25)",
+          }}
+        >
+          {processSummary.stale_results?.length > 0 && (
+            <div>
+              ⚠ 측점 자료가 바뀐 뒤 다시 계산하지 않은 결과: <b>{processSummary.stale_results.map((r) => r.label).join(", ")}</b> — 지도·보고서에
+              나오는 이 결과들은 바뀌기 전 자료로 계산한 것입니다. 다시 실행하세요.
+            </div>
+          )}
+          {(processSummary.edit_notices || []).map((note, i) => (
+            <div key={i}>ℹ {note}</div>
+          ))}
+        </div>
+      )}
       <MapView
         geologyOpacity={geologyOpacity}
         points={editablePoints}

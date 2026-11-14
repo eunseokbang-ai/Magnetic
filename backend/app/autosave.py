@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -66,6 +67,18 @@ MIN_INTERVAL_SECONDS = 15.0
 MAX_SAVED = 5
 
 _SUFFIX = ".magproj"
+
+# A project id names two files in the autosave folder and nothing else. It
+# arrives in a URL, and "..%5cname" (a backslash, on Windows) walked out of
+# the folder: the delete endpoint would have removed name.magproj and
+# name.json one level up. Ids this app issues are 12 hex digits.
+_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def _safe_id(project_id: str) -> str:
+    if not isinstance(project_id, str) or not _ID_PATTERN.fullmatch(project_id):
+        raise FileNotFoundError(project_id)
+    return project_id
 
 
 @dataclass
@@ -118,10 +131,10 @@ class AutosaveManager:
         return self._directory if self._directory is not None else autosave_dir()
 
     def _bundle_path(self, project_id: str) -> Path:
-        return self.directory / f"{project_id}{_SUFFIX}"
+        return self.directory / f"{_safe_id(project_id)}{_SUFFIX}"
 
     def _meta_path(self, project_id: str) -> Path:
-        return self.directory / f"{project_id}.json"
+        return self.directory / f"{_safe_id(project_id)}.json"
 
     # ------------------------------------------------------------ writing
     def save_project(self, project, now: float | None = None) -> Path | None:
@@ -171,7 +184,10 @@ class AutosaveManager:
         return min(self._interval, max(self._min_interval, SAVE_COST_FACTOR * cost))
 
     def has_saved(self, project_id: str) -> bool:
-        return self._bundle_path(project_id).exists()
+        try:
+            return self._bundle_path(project_id).exists()
+        except FileNotFoundError:           # not an id: nothing saved under it
+            return False
 
     @staticmethod
     def _describe(project) -> dict:
@@ -229,8 +245,12 @@ class AutosaveManager:
         return project, summary
 
     def delete(self, project_id: str) -> None:
-        self._bundle_path(project_id).unlink(missing_ok=True)
-        self._meta_path(project_id).unlink(missing_ok=True)
+        try:
+            bundle, meta = self._bundle_path(project_id), self._meta_path(project_id)
+        except FileNotFoundError:           # not an id: nothing of ours to delete
+            return
+        bundle.unlink(missing_ok=True)
+        meta.unlink(missing_ok=True)
         with self._lock:
             self._last_saved.pop(project_id, None)
             self._last_cost.pop(project_id, None)

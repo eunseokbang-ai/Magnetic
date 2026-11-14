@@ -851,6 +851,7 @@ function ProspectivityTargetLayer({ targets }) {
 // in WorkflowSteps.jsx.
 const OVERLAY_VALUE_INFO = {
   anomaly: { name: "자력 이상", unit: "nT" },
+  inversion_slice: { name: "자화율", unit: "SI", digits: 4 },
   tmi: { name: "TMI", unit: "nT" },
   rtp: { name: "RTP", unit: "nT" },
   rte: { name: "RTE", unit: "nT" },
@@ -908,7 +909,7 @@ function InspectLayer({ active, points, onPointClick }) {
     for (const p of points || []) {
       const hasValue = p.in_bounds && p.value_nt != null;
       const info = OVERLAY_VALUE_INFO[p.label] || { name: p.label || "", unit: "nT" };
-      const text = hasValue ? `${info.name}: ${p.value_nt.toFixed(2)} ${info.unit}` : `${info.name}: 자료 없음`;
+      const text = hasValue ? `${info.name}: ${p.value_nt.toFixed(info.digits ?? 2)} ${info.unit}` : `${info.name}: 자료 없음`;
       const icon = L.divIcon({
         className: "inspect-value-label",
         html:
@@ -1019,7 +1020,7 @@ function VectorLayer({ layer }) {
             <Tooltip sticky>{f.name}</Tooltip>
           </Polyline>
         ) : (
-          <Polygon key={i} positions={f.coordinates} pathOptions={style} pane="markerPane">
+          <Polygon key={i} positions={f.holes?.length ? [f.coordinates, ...f.holes] : f.coordinates} pathOptions={style} pane="markerPane">
             <Tooltip sticky>{f.name}</Tooltip>
           </Polygon>
         )
@@ -1147,7 +1148,7 @@ export default function MapView({
       {/* user-uploaded reference layers (e.g. GeoTIFF geology maps, or a
           pre-tiled local folder for large orthophotos), bottom to top */}
       {(overlayLayers || [])
-        .filter((l) => l.visible)
+        .filter((l) => l.visible && !l.unavailable)
         .map((l) =>
           l.type === "tiles" ? (
             <TileLayer

@@ -41,8 +41,8 @@ from magcore.height_normalization import (
 )
 from magcore.crossover_leveling import CrossoverLevelingResult, apply_crossover_leveling, compute_crossover_leveling
 from magcore.despike import despike
-from magcore.diurnal import apply_diurnal_correction
-from magcore.filters import lowpass_filter, moving_average_filter, notch_filter, savgol_filter_1d
+from magcore.diurnal import BASE_SUPPORT_WINDOW_SECONDS, apply_diurnal_correction
+from magcore.filters import filter_by_record, lowpass_filter, moving_average_filter, notch_filter, savgol_filter_1d
 from magcore.gridding import GridResult
 from magcore.igrf import compute_igrf_total_field, mean_inclination_declination
 from magcore.intermagnet import haversine_km
@@ -299,6 +299,20 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
     # ground structures, which turned out to be geology, which are on
     # hold. Kept by position, not by rank - see set_candidate_note.
     candidate_notes: list = field(default_factory=list)
+    # Which state of the readings each derived result was computed from.
+    # data_revision goes up whenever the readings in use change (a rerun,
+    # excluded points, levelling, smoothing, a structure removed); a result
+    # in DERIVED_RESULTS notes the revision it was assigned at (__setattr__
+    # below). One made before the last change is still there to look at -
+    # an inversion is minutes of work and should not vanish because one
+    # point was excluded - but it is reported as stale (stale_results) and
+    # is not fed into anything new (project_interpretation.run_prospectivity).
+    data_revision: int = 0
+    derived_revisions: dict = field(default_factory=dict)
+    # What the last edit did besides what was asked of it (a height
+    # normalisation taken off because the levelling under it changed).
+    # Sent with every process summary until the next edit replaces it.
+    edit_notices: list = field(default_factory=list)
     # Wall-clock time of the last change worth saving, set by mark_changed
     # below and read by autosave.py. 0 means "nothing to save yet".
     changed_at: float = 0.0
@@ -315,9 +329,72 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
     @_as_job("드론 자료 읽기", rollback=True)
     def _load_drone_unlocked(self, buffers: list) -> dict:
         self.drone_raw = load_drone_csvs(buffers)
-        self.sensor_height = None       # measured on the flights that were here before
+        # Everything below was worked out on the flights that were here
+        # before. Left in place it was served as if it were the new survey
+        # until the next run, and - worse - saved next to the new readings:
+        # on reopening, the exclusions and smoothing of the old survey were
+        # applied to whatever new readings happened to get the same point_id.
+        self._reset_processing_state()
         self.mark_changed()
         return self.drone_summary()
+
+    # ------------------------------------------------- derived results
+    def __setattr__(self, name, value):
+        object.__setattr__(self, name, value)
+        if name in DERIVED_RESULTS:
+            revisions = self.__dict__.get("derived_revisions")
+            if revisions is not None:
+                # a new dict, not a mutation: a rolled-back job (_as_job)
+                # restores the dict it started with
+                revisions = {k: v for k, v in revisions.items() if k != name}
+                if value is not None:
+                    revisions[name] = self.__dict__.get("data_revision", 0)
+                object.__setattr__(self, "derived_revisions", revisions)
+
+    def _invalidate_derived(self) -> None:
+        """The readings in use changed: grids and transforms are dropped
+        (they are cheap and keyed by settings, not by data), and everything
+        derived from the old readings becomes stale."""
+        self.grid_cache = {}
+        self.transform_cache = {}
+        self.data_revision += 1
+        self.edit_notices = []
+
+    def is_stale(self, name: str) -> bool:
+        return getattr(self, name, None) is not None and self.derived_revisions.get(name, -1) != self.data_revision
+
+    def stale_results(self) -> list[dict]:
+        """Derived results still held that were computed before the last
+        change to the readings, for the screen and the report to say so."""
+        return [{"key": name, "label": label} for name, label in DERIVED_RESULTS.items() if self.is_stale(name)]
+
+    def _reset_processing_state(self) -> None:
+        """The readings themselves were replaced (new flights uploaded, a
+        project file opened over this one): nothing worked out on the old
+        ones describes the new ones - not the processed table, not the
+        edits keyed by its point ids, not the results derived from it."""
+        self.sensor_height = None
+        self.processed = None
+        self.processed_base = None
+        self.manual_overrides = {}
+        self.manual_smooth_point_ids = set()
+        self.source_removals = []
+        self.repeat_pass_offsets = {}
+        self.block_shifts = []
+        self.height_normalization = None
+        self._height_correction_cache = None
+        self.last_overlay = None
+        for name in DERIVED_RESULTS:
+            setattr(self, name, None)
+        self.inversion_summary_cache = None
+        self.inversion_obs_grid = None
+        self.prospectivity_score_grid = None
+        self.repeat_pass_summary_cache = None
+        self._invalidate_derived()
+
+    def _mark_derived_current(self) -> None:
+        """After a load: what was restored belongs to the data restored with it."""
+        self.derived_revisions = {name: self.data_revision for name in DERIVED_RESULTS if getattr(self, name, None) is not None}
 
     def load_base(self, buffers: list, filenames: list | None = None) -> dict:
         with self._edit_lock:
@@ -341,6 +418,7 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
         Parsed with the same multi-format loader as the main survey since
         it's the identical instrument output."""
         self.calibration_raw = load_drone_csvs(buffers)
+        self.mark_changed()
         return self.heading_calibration_summary()
 
     def load_repeatability(self, buffers: list) -> dict:
@@ -451,11 +529,9 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
         }
 
     # A drone sample counts as covered when the base has a reading within
-    # this long on both sides of it. Ten minutes is ten samples of a
-    # 1-minute observatory file: wide enough that one missing minute does
-    # not count as a hole, narrow enough that a flight on a day whose file
-    # was never downloaded is not called covered by the day before.
-    _BASE_COVER_WINDOW = pd.Timedelta(minutes=10)
+    # this long on both sides of it - the same rule, and the same figure,
+    # the diurnal correction itself reports by (diurnal.py).
+    _BASE_COVER_WINDOW = pd.Timedelta(seconds=BASE_SUPPORT_WINDOW_SECONDS)
 
     def _base_flight_coverage(self) -> list | None:
         """Per flight date, the share of drone samples the base record
@@ -552,20 +628,25 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
             self.despike_info = {"enabled": False, "n_spikes_removed": 0, "pct_spikes_removed": 0.0}
 
         nf = params.notch_filter
+        # Each flight filtered as its own record, at its own sampling rate
+        # (filters.filter_by_record) - not the whole upload as one series.
         for freq_hz in nf.frequencies_hz:
-            df["mag_raw"] = notch_filter(df["mag_raw"].to_numpy(), df["timestamp"], freq_hz, nf.quality_factor)
+            df["mag_raw"] = filter_by_record(
+                df["mag_raw"].to_numpy(), df["timestamp"], notch_filter, freq_hz=freq_hz, quality_factor=nf.quality_factor
+            )
 
         if params.filter_method == "savgol":
-            df["mag_filtered"] = savgol_filter_1d(
-                df["mag_raw"].to_numpy(), df["timestamp"], params.filter_window_seconds, params.filter_polyorder
+            df["mag_filtered"] = filter_by_record(
+                df["mag_raw"].to_numpy(), df["timestamp"], savgol_filter_1d,
+                window_seconds=params.filter_window_seconds, polyorder=params.filter_polyorder,
             )
         elif params.filter_method == "moving_average":
-            df["mag_filtered"] = moving_average_filter(
-                df["mag_raw"].to_numpy(), df["timestamp"], params.filter_window_seconds
+            df["mag_filtered"] = filter_by_record(
+                df["mag_raw"].to_numpy(), df["timestamp"], moving_average_filter, window_seconds=params.filter_window_seconds
             )
         else:
-            df["mag_filtered"] = lowpass_filter(
-                df["mag_raw"].to_numpy(), df["timestamp"], cutoff_hz=params.filter_cutoff_hz
+            df["mag_filtered"] = filter_by_record(
+                df["mag_raw"].to_numpy(), df["timestamp"], lowpass_filter, cutoff_hz=params.filter_cutoff_hz
             )
 
         utm_epsg_override = params.utm_epsg_override
@@ -893,8 +974,7 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
         self.block_shifts = []
         self.height_normalization = None
         self._height_correction_cache = None
-        self.grid_cache = {}
-        self.transform_cache = {}
+        self._invalidate_derived()
         self.last_params = params
 
         # Derived from the lines this run just produced, so it has to come
@@ -1129,6 +1209,8 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
             "height_normalization": self._height_normalization_summary(),
             "sensor_height": self._sensor_height_summary(),
             "n_manual_excluded": sum(1 for v in self.manual_overrides.values() if not v),
+            "stale_results": self.stale_results(),
+            "edit_notices": list(self.edit_notices),
             "utm_epsg": self.utm_epsg,
             "dominant_azimuth_deg": self.dominant_azimuth_deg,
             "line_spacing_m": self.line_spacing_m,
@@ -1340,8 +1422,7 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
                 self.manual_overrides.pop(pid, None)
             else:
                 self.manual_overrides[pid] = forced_value
-        self.grid_cache = {}
-        self.transform_cache = {}
+        self._invalidate_derived()
         self.mark_changed()
         return {**self.process_summary(), "exclusion": self.get_exclusion_state()}
 
@@ -1417,8 +1498,34 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
         if base_df is None:
             base_df = self._base_without_structures()
         self.processed = apply_manual_smoothing(base_df, self.manual_smooth_point_ids)
-        self.grid_cache = {}
-        self.transform_cache = {}
+        self._invalidate_derived()
+
+    def _levelling_changed(self) -> dict:
+        """A levelling step changed: what was fitted on the readings as
+        they were levelled before. The equivalent layers of the height
+        normalisation are taken off (cheap to fit again, and wrong to keep:
+        they absorbed the level difference that has just been removed);
+        structure models are kept - each is a local fit a person set up -
+        and counted, so the screen can say they predate the change."""
+        reset = self.height_normalization is not None
+        if reset:
+            self.height_normalization = None
+            self._height_correction_cache = None
+        return {"height_normalization_reset": reset, "n_structure_models_kept": len(self.source_removals)}
+
+    def _note_downstream(self, what_changed: str, height_normalization_reset: bool = False) -> None:
+        """Say, with the next process summary, what an upstream change left
+        standing or took away. Call after _rebuild_processed (which clears
+        the notices of the edit before)."""
+        notes = []
+        if height_normalization_reset:
+            notes.append(f"비행 고도 정규화는 {what_changed} 전의 자료에 맞춘 것이라 해제했습니다. 다시 적용하세요.")
+        if self.source_removals:
+            notes.append(
+                f"구조물 제거 모델 {len(self.source_removals)}개는 {what_changed} 전의 자료에 맞춘 것입니다. "
+                "제거 결과가 어긋나 보이면 구조물 제거를 초기화하고 다시 맞추세요."
+            )
+        self.edit_notices = notes
 
     def set_source_removal(self, req: SourceRemovalRequest) -> dict:
         with self._edit_lock:
@@ -1444,6 +1551,10 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
                 raise ProjectError("좌표계 정보가 없습니다.")
             to_local = Transformer.from_crs("EPSG:4326", f"EPSG:{self.utm_epsg}", always_xy=True)
             active = self._active_mask().to_numpy()
+            # All of the batch or none of it: a model appended before a
+            # later polygon failed used to stay in the list without the
+            # readings being rebuilt, and surfaced at the next unrelated edit.
+            before_batch = list(self.source_removals)
             for i, polygon in enumerate(req.polygons):
                 if len(polygon) < 3:
                     continue
@@ -1467,8 +1578,9 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
                         depth_hint_m=hint,
                     )
                 except ValueError as exc:
+                    self.source_removals = before_batch
                     raise ProjectError(f"구조물 모델을 맞출 수 없습니다: {exc}") from exc
-                self.source_removals.append(removal)
+                self.source_removals = self.source_removals + [removal]
                 added.append(removal.summary())
         self._rebuild_processed()
         self.mark_changed()
@@ -1498,6 +1610,7 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
         if self.processed_base is None:
             raise ProjectError("자료 처리를 먼저 실행하세요.")
         base_df = self._base_without_structures()
+        before = sorted(int(p) for p in self.manual_smooth_point_ids)
 
         if req.mode == "reset":
             self.manual_smooth_point_ids = set()
@@ -1537,6 +1650,10 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
             # needing to separately track which points each past polygon/
             # point_ids call actually matched.
             "manual_smooth_point_ids": sorted(int(p) for p in self.manual_smooth_point_ids),
+            # ...and the set as it was before this call: what "undo" goes
+            # back to when the screen has no earlier state of its own - the
+            # smoothing a reopened project came with.
+            "manual_smooth_point_ids_before": before,
         }
 
     def export_polygon_bln(self, polygon_latlon: list[list[float]]) -> bytes:
@@ -1709,12 +1826,24 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
                 raise ProjectError(
                     "같은 구간을 두 번 비행한 자료가 없어 비행 간 레벨을 맞출 수 없습니다."
                 )
-            self.repeat_pass_offsets = offsets
+            # The pairs are measured on the readings as they are now, with
+            # the offsets already in force taken out - so what is solved
+            # here is what is left, and it is added to them. Storing it in
+            # their place (as this did) put the original step back on a
+            # second press of the button: the residual of a good levelling
+            # is about zero, and zero replaced the offsets that made it so.
+            current = {int(k): float(v) for k, v in self.repeat_pass_offsets.items()}
+            self.repeat_pass_offsets = {
+                k: current.get(k, 0.0) + float(offsets.get(k, 0.0)) for k in sorted(set(current) | set(offsets))
+            }
+        downstream = self._levelling_changed()
         self._rebuild_processed()
+        self._note_downstream("비행 간 레벨 보정을 바꾸기", downstream["height_normalization_reset"])
         self.mark_changed()
         return {
             "applied": bool(self.repeat_pass_offsets),
             "offsets": {str(k): round(float(v), 3) for k, v in self.repeat_pass_offsets.items()},
+            **downstream,
             **self.process_summary(),
         }
 
@@ -1833,9 +1962,12 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
             correction = self._height_correction_for(base)
             model.correction_stats = correction_stats(correction[active])
         self._rebuild_processed()
+        self._note_downstream("비행 고도 정규화를 바꾸기")
         self.mark_changed()
         return {
             "applied": self.height_normalization is not None,
+            # fitted on the readings at the heights they had before this
+            "n_structure_models_kept": len(self.source_removals),
             **self.process_summary(),
             "exclusion": self.get_exclusion_state(),
         }
@@ -1845,6 +1977,24 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
         autosave.py writes it out a few seconds later - see that module
         for why the write does not happen here."""
         self.changed_at = time.time()
+
+
+# Results kept on the project that are computed from the readings in use,
+# and what the screen calls them. See Project.data_revision.
+DERIVED_RESULTS = {
+    "inversion_result": "3차원 역산",
+    "euler_summary_cache": "오일러 디컨볼루션",
+    "target_summary_cache": "표적 탐지",
+    "lineament_summary_cache": "선구조",
+    "contact_summary_cache": "접촉부",
+    "multiscale_edges_summary_cache": "다중 스케일 경계",
+    "tilt_depth_cache": "틸트 심도",
+    "as_depth_cache": "해석신호 심도",
+    "spectral_depth_cache": "스펙트럼 심도",
+    "prospectivity_summary_cache": "유망도",
+    "geology_stats_cache": "지질 단위 통계",
+    "qc_certificate_cache": "QC 인증서",
+}
 
 
 class ProjectStore:

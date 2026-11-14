@@ -11,9 +11,15 @@ potential-field interpretation:
   gradient of tilt| at each zero-crossing cell - no contour tracing
   needed.
 - Analytic-signal depth (Nabighian, 1972; Roest et al., 1992 half-width
-  method): for a 2D contact/thin sheet, the analytic-signal amplitude
-  peaks directly over the source with a half-width-at-half-maximum
-  (HWHM) approximately equal to depth.
+  method): the analytic-signal amplitude peaks directly over the source,
+  and how wide the peak is at half its height says how deep the source
+  is - by a factor that depends on what the source is. Over a thin sheet
+  (a dike) the amplitude falls as 1/(x^2 + h^2) and the half-width at
+  half maximum (HWHM) equals the depth h; over a contact it falls as
+  1/sqrt(x^2 + h^2), the HWHM is sqrt(3) h, and the depth is the HWHM
+  over 1.73. Both are reported (depth_m for the thin sheet, as before,
+  and depth_contact_m): read as a thin sheet, a contact 30 m down comes
+  out at 52 m.
 - Spectral depth (Spector & Grant, 1970): a single characteristic
   ensemble-average depth from the radial log-power-spectrum slope -
   the same estimate already used internally to size the 3D inversion
@@ -38,6 +44,8 @@ _MIN_FINITE_CELLS = 20
 _FOUR_CONNECTIVITY = np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]], dtype=bool)
 _MAX_TILT_DEPTH_POINTS = 1500
 _MAX_AS_PEAKS = 500
+# depth of a contact = half-width at half maximum of the analytic signal / sqrt(3)
+CONTACT_DEPTH_FACTOR = 1.0 / np.sqrt(3.0)
 
 
 def _to_latlon(x, y, utm_epsg: int):
@@ -184,14 +192,19 @@ def analytic_signal_depth_estimates(
         }
 
     points = [
-        {"lat": la, "lon": lo, "depth_m": d, "peak_value": p}
+        {"lat": la, "lon": lo, "depth_m": d, "depth_contact_m": d * CONTACT_DEPTH_FACTOR, "peak_value": p}
         for la, lo, d, p in zip(results_lat, results_lon, results_depth, results_peak)
     ]
     depths = np.array(results_depth)
+    contact = depths * CONTACT_DEPTH_FACTOR
     return {
         "available": True,
         "n_points": len(points),
+        # the half-width itself: the depth if the source is a thin sheet (dike)
         "depth_stats": {"min": float(np.min(depths)), "max": float(np.max(depths)), "median": float(np.median(depths))},
+        # the same picks read as contacts (see the module docstring)
+        "depth_stats_contact": {"min": float(np.min(contact)), "max": float(np.max(contact)), "median": float(np.median(contact))},
+        "contact_depth_factor": CONTACT_DEPTH_FACTOR,
         "points": points,
     }
 

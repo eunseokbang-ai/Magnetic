@@ -9,6 +9,16 @@ import numpy as np
 import pandas as pd
 
 
+# A drone sample is supported by the base record when the record has a
+# reading within this long on both sides of it. Ten minutes is ten samples
+# of a 1-minute observatory file - one or two missing minutes are not a
+# hole - and far less than the hours a real hole is: a base logger that
+# stopped and was restarted, a day whose observatory file is not there.
+# The same figure decides the flight-day coverage shown when the base is
+# uploaded (store.Project._base_flight_coverage), so the two agree.
+BASE_SUPPORT_WINDOW_SECONDS = 600.0
+
+
 @dataclass
 class DiurnalResult:
     corrected: np.ndarray
@@ -17,14 +27,17 @@ class DiurnalResult:
     base_time_range: tuple
     drone_time_range: tuple
     has_overlap: bool
-    # True for each drone sample whose timestamp falls outside the base
-    # station's own [t0, t1] coverage - np.interp has no extrapolation
-    # mode, so those samples silently get base_interp clamped to the
-    # nearest boundary base reading instead of tracking the (still
-    # varying) real external field, a real mechanism for a day-specific
-    # offset in exactly the stretch coverage_pct already warns about
-    # (e.g. the base logger powered on after takeoff or off before
-    # landing). Same length as drone_mag/corrected.
+    # True for each drone sample the base record does not support: one
+    # outside the record's own [t0, t1] - np.interp has no extrapolation
+    # mode, so those get base_interp clamped to the nearest boundary
+    # reading instead of tracking the (still varying) real field, a real
+    # mechanism for a day-specific offset (the base logger powered on after
+    # takeoff or off before landing) - or one inside a hole in the record
+    # (BASE_SUPPORT_WINDOW_SECONDS), where np.interp draws a straight line
+    # from the last reading before the hole to the first one after it.
+    # Until 2026-11 only the first kind was counted: a record of 09-10 h
+    # and 12-13 h reported a flight at 11 h as 100% covered, none
+    # extrapolated. Same length as drone_mag/corrected.
     extrapolated_mask: np.ndarray
 
 
@@ -51,8 +64,17 @@ def apply_diurnal_correction(
 
     base_interp = np.interp(drone_t, base_t, base["mag"].to_numpy())
 
-    t0, t1 = base_t.min(), base_t.max()
-    within = (drone_t >= t0) & (drone_t <= t1)
+    # supported: a base reading within the window before and after
+    window_ns = int(BASE_SUPPORT_WINDOW_SECONDS * 1e9)
+    after_index = np.searchsorted(base_t, drone_t, side="left")
+    last = len(base_t) - 1
+    before_t = base_t[np.clip(after_index - 1, 0, last)]
+    after_t = base_t[np.clip(after_index, 0, last)]
+    exact = (after_index <= last) & (after_t == drone_t)
+    within = exact | (
+        (after_index > 0) & (after_index <= last)
+        & (drone_t - before_t <= window_ns) & (after_t - drone_t <= window_ns)
+    )
     coverage_pct = float(100.0 * within.sum() / len(within)) if len(within) else 0.0
 
     if reference == "mean":

@@ -598,12 +598,18 @@ export default function ProcessingSection() {
             {processSummary.diurnal?.mode === "assume_constant" ? (
               <div style={{ color: "#b45309", marginTop: 4 }}>⚠ {processSummary.diurnal.note}</div>
             ) : (
-              processSummary.diurnal && !processSummary.diurnal.has_overlap && (
+              processSummary.diurnal && (!processSummary.diurnal.has_overlap ? (
                 <div style={{ color: "#dc2626", marginTop: 4 }}>
                   ⚠ 베이스 자료와 드론 비행시간이 겹치지 않습니다. 베이스 시간범위: {processSummary.diurnal.base_time_range?.[0]} ~{" "}
                   {processSummary.diurnal.base_time_range?.[1]}. 시간 오프셋을 조정하세요.
                 </div>
-              )
+              ) : processSummary.diurnal.pct_extrapolated > 0.05 && (
+                <div data-testid="diurnal-unsupported" style={{ color: "#dc2626", marginTop: 4 }}>
+                  ⚠ 측점의 {processSummary.diurnal.pct_extrapolated.toFixed(1)}%는 베이스 기록이 없는 시간(기록 시작 전·종료 후, 또는
+                  기록 중간의 10분 넘는 공백)에 측정되었습니다. 그 구간의 일변화 보정값은 앞뒤 기록을 이어 붙인 것이라 근거가
+                  없습니다 — 빠진 날짜·시간의 베이스 자료를 넣고 다시 처리하세요.
+                </div>
+              ))
             )}
           </div>
         )}

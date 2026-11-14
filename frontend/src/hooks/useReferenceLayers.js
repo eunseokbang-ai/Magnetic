@@ -69,7 +69,9 @@ export default function useReferenceLayers({ projectId, ensureProject }) {
   const handleRemoveOverlay = (id) => {
     setOverlayLayers((prev) => {
       const layer = prev.find((l) => l.id === id);
-      if (layer?.type === "tiles") {
+      if (layer?.unavailable) {
+        // never registered this session: nothing to release on the server
+      } else if (layer?.type === "tiles") {
         api.unregisterLocalTileFolder(layer.tile_layer_id).catch(() => {});
       } else if (layer?.type === "raster") {
         api.unregisterLocalRaster(layer.raster_layer_id).catch(() => {});

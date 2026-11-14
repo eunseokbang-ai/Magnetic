@@ -51,7 +51,7 @@ from .models import (
     InversionSlice3DRequest,
     InversionSliceRequest,
 )
-from .project_common import ProjectError, _as_job, _stats
+from .project_common import OverlayState, ProjectError, _as_job, _stats
 
 
 # How many of the block's strongest anomalies the inversion's remanence check looks at.
@@ -160,6 +160,7 @@ class InversionMixin:
     def clear_dem(self) -> dict:
         self.dem_bytes = None
         self.dem_name = None
+        self.mark_changed()
         return {"cleared": True}
 
     def add_geology_unit(self, req: GeologyUnitInput) -> dict:
@@ -264,8 +265,18 @@ class InversionMixin:
             sub["x"].to_numpy(), sub["y"].to_numpy(), sub[col].to_numpy(),
             obs_cell_size_m, method="nearest", max_distance_m=max_distance,
         )
+        # Where the readings are. After a height normalisation they are not
+        # where the drone flew: each one has been restated at the reference
+        # altitude (store._height_normalized_base), and inverting those
+        # values at the flown heights puts every source at the wrong
+        # distance - by the whole terrain relief on a draped survey. A
+        # reading with no altitude was left as measured by the
+        # normalisation and keeps its (missing) height.
+        obs_altitude = sub["altitude_ellipsoidal_m"].to_numpy(dtype=float)
+        if self.height_normalization is not None:
+            obs_altitude = np.where(np.isfinite(obs_altitude), float(self.height_normalization.z_ref_m), obs_altitude)
         alt_grid = grid_points(
-            sub["x"].to_numpy(), sub["y"].to_numpy(), sub["altitude_ellipsoidal_m"].to_numpy(),
+            sub["x"].to_numpy(), sub["y"].to_numpy(), obs_altitude,
             obs_cell_size_m, method="nearest", max_distance_m=max_distance,
         )
 
@@ -429,6 +440,9 @@ class InversionMixin:
         except (InversionError, ValueError) as exc:
             raise ProjectError(str(exc)) from exc
         layer_index = int(np.clip(req.layer_index, 0, mesh.active.shape[2] - 1))
+        # the slice is what the map shows now, so it is what a click reads
+        # (it used to go on reading the magnetic grid shown before it)
+        self.last_overlay = OverlayState(slice_2d, mesh.x_centers, mesh.y_centers, "inversion_slice")
         overlay["stats"] = _stats(pd.Series(slice_2d.ravel()))
         overlay["layer_index"] = layer_index
         overlay["n_layers"] = int(mesh.active.shape[2])
@@ -485,6 +499,7 @@ class InversionMixin:
                 section, distance, self.inversion_result.mesh.z_centers, ground_elev_path,
                 path_x, path_y, mesh.x_centers, mesh.y_centers, profile=req.profile,
                 cmap_name=req.cmap or "geosoft_rainbow", vmin=req.vmin, vmax=req.vmax,
+                layer_thickness_m=self.inversion_result.mesh.layer_thickness_m,
             )
         except InversionError as exc:
             raise ProjectError(str(exc)) from exc
@@ -707,10 +722,22 @@ class InversionMixin:
         except Exception as exc:  # noqa: BLE001 - deliberately broad: validating an untrusted uploaded file
             raise ProjectError(f"역산 결과 파일을 불러올 수 없습니다 (손상되었거나 올바른 형식이 아닙니다): {exc}") from exc
 
+        if self.processed is not None and self.utm_epsg is not None:
+            # This project has its own readings, in its own projection and
+            # field direction. A model from elsewhere may be looked at only
+            # if it is in the same projection; and it never replaces the
+            # project's inclination/declination, which every transform of
+            # the project's own grids uses.
+            if utm_epsg >= 0 and utm_epsg != self.utm_epsg:
+                raise ProjectError(
+                    f"이 역산 결과는 다른 좌표계(EPSG:{utm_epsg})로 만들어졌습니다 - 현재 프로젝트는 EPSG:{self.utm_epsg}입니다. "
+                    "같은 탐사 자료에서 만든 역산 결과만 불러올 수 있습니다."
+                )
+        else:
+            self.utm_epsg = utm_epsg if utm_epsg >= 0 else None
+            self.inclination_deg = None if np.isnan(inclination_deg) else inclination_deg
+            self.declination_deg = None if np.isnan(declination_deg) else declination_deg
         self.inversion_result = result
-        self.utm_epsg = utm_epsg if utm_epsg >= 0 else None
-        self.inclination_deg = None if np.isnan(inclination_deg) else inclination_deg
-        self.declination_deg = None if np.isnan(declination_deg) else declination_deg
         self.inversion_field_intensity_nt = None if np.isnan(field_intensity_nt) else field_intensity_nt
         self.inversion_value_field = value_field
         self.inversion_obs_grid = obs_grid

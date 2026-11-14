@@ -203,7 +203,10 @@ export default function LayerManager({
                 <input type="checkbox" checked={l.visible} onChange={(e) => onToggleVisible(l.id, e.target.checked)} />
                 <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={l.name}>
                   {l.name}
-                  {l.type === "raster" && (
+                  {l.unavailable && (
+                    <span style={{ color: "#dc2626" }} title={`${l.path || ""}\n${l.unavailable}`}> (연결 안 됨 — 경로는 보존)</span>
+                  )}
+                  {l.type === "raster" && !l.unavailable && (
                     <span style={{ color: "#8a7a5c" }}> (GeoTIFF {l.size_gb} GB, {l.res_m} m/px{l.has_overviews ? "" : ", 오버뷰 없음: 느림"})</span>
                   )}
                   {l.type === "vector" && (

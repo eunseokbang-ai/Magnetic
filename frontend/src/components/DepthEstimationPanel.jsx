@@ -27,9 +27,16 @@ function DepthStatsLine({ result }) {
   if (!result) return null;
   if (!result.available) return <div style={{ color: "#ab9a78" }}>{result.reason}</div>;
   const s = result.depth_stats;
+  const c = result.depth_stats_contact;
   return (
     <div style={{ color: "#4a3d28" }}>
       {result.n_points}개 지점 — 심도 최소 {s.min.toFixed(1)}m / 중앙값 {s.median.toFixed(1)}m / 최대 {s.max.toFixed(1)}m
+      {c && (
+        <div style={{ color: "#8a7a5c" }}>
+          위 값은 얇은 판(암맥)으로 본 심도입니다. 접촉면(지질 경계)이라면 0.58배: 최소 {c.min.toFixed(1)}m / 중앙값{" "}
+          {c.median.toFixed(1)}m / 최대 {c.max.toFixed(1)}m
+        </div>
+      )}
     </div>
   );
 }

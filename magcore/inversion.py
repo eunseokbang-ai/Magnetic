@@ -843,6 +843,22 @@ def _sample_along_path(mesh: InversionMesh, path_x: np.ndarray, path_y: np.ndarr
     return row_idx, col_idx
 
 
+def _off_mesh(mesh: InversionMesh, path_x: np.ndarray, path_y: np.ndarray) -> np.ndarray:
+    """True for path points outside the model's footprint (more than half
+    a cell beyond its outermost cell centres). The nearest column to such
+    a point is an edge column, and drawing that column's values there made
+    a body at the edge of the model look as if it ran on past it - along
+    a section line drawn out beyond the survey, and along every azimuth
+    section, which is laid across the model's diagonal and so always
+    starts and ends outside it."""
+    half = 0.5 * float(mesh.cell_size_m)
+    path_x, path_y = np.asarray(path_x, dtype=float), np.asarray(path_y, dtype=float)
+    return (
+        (path_x < mesh.x_centers.min() - half) | (path_x > mesh.x_centers.max() + half)
+        | (path_y < mesh.y_centers.min() - half) | (path_y > mesh.y_centers.max() + half)
+    )
+
+
 def azimuth_line(mesh: InversionMesh, azimuth_deg: float, sample_spacing_m: float = 10.0):
     """A densified (path_x, path_y) straight line crossing the full mesh
     through its own center at an arbitrary compass bearing (0 = a
@@ -888,7 +904,10 @@ def vertical_section(
 
     section = interpretable_susceptibility(result)[row_idx, col_idx, :].T  # (n_layers, n_samples)
     section = _apply_range(section, threshold, threshold_max)
-    ground_elevation = mesh.ground_elevation[row_idx, col_idx]
+    ground_elevation = mesh.ground_elevation[row_idx, col_idx].astype(float)
+    outside = _off_mesh(mesh, path_x, path_y)
+    section[:, outside] = np.nan
+    ground_elevation[outside] = np.nan
 
     return section, distance, ground_elevation
 
@@ -914,6 +933,7 @@ def path_slice_3d(
 
     section = interpretable_susceptibility(result)[row_idx, col_idx, :].T  # (n_layers, n_samples)
     section = _apply_range(section, threshold, threshold_max)
+    section[:, _off_mesh(mesh, path_x, path_y)] = np.nan
 
     n_layers, n_samples = section.shape
     x_grid = np.tile(path_x, (n_layers, 1))
@@ -1075,6 +1095,7 @@ def render_section_png(
     cmap_name: str = "geosoft_rainbow",
     vmin: float | None = None,
     vmax: float | None = None,
+    layer_thickness_m: np.ndarray | None = None,
 ) -> dict:
     """Render a (n_layers, n_samples) vertical-section array as a proper
     labeled figure: real distance (m) / elevation (m) axes, a terrain
@@ -1096,7 +1117,27 @@ def render_section_png(
     from matplotlib.figure import Figure
 
     dist_max = float(distance_m[-1]) if len(distance_m) else 1.0
-    z_lo, z_hi = float(z_centers[-1]), float(z_centers[0])  # ascending: deepest -> shallowest
+    # Each layer between its own top and bottom. The layers thicken with
+    # depth (build_mesh's growth factor, 1.15 by default), and drawing them
+    # as equal rows between the first and last layer *centres* - what
+    # imshow did here - put every body at the wrong elevation: with 8
+    # layers over 150 m the third layer, centred 30.7 m down, was drawn
+    # 46 m down. Without thicknesses (an old caller) the layers are taken
+    # as evenly spaced.
+    z_centers = np.asarray(z_centers, dtype=float)
+    if layer_thickness_m is not None and len(layer_thickness_m) == len(z_centers):
+        thickness = np.asarray(layer_thickness_m, dtype=float)
+    else:
+        step = abs(float(z_centers[0] - z_centers[1])) if len(z_centers) > 1 else 1.0
+        thickness = np.full(len(z_centers), step)
+    z_edges = np.concatenate([[z_centers[0] + 0.5 * thickness[0]], z_centers - 0.5 * thickness])   # top of layer 0, then every bottom
+    z_lo, z_hi = float(z_edges[-1]), float(z_edges[0])
+    distance_m = np.asarray(distance_m, dtype=float)
+    if len(distance_m) > 1:
+        mid = 0.5 * (distance_m[:-1] + distance_m[1:])
+        dist_edges = np.concatenate([[distance_m[0] - (mid[0] - distance_m[0])], mid, [distance_m[-1] + (distance_m[-1] - mid[-1])]])
+    else:
+        dist_edges = np.array([0.0, 1.0])
 
     # matplotlib.rc_context scopes the font override to this call (restored
     # on exit) instead of writing straight into matplotlib.rcParams, which
@@ -1112,9 +1153,9 @@ def render_section_png(
         ax = fig.add_axes([0.09, 0.13, 0.78, 0.75])
 
         cmap = matplotlib.colormaps[cmap_name]
-        im = ax.imshow(
-            section, extent=[0.0, dist_max, z_lo, z_hi], origin="upper", aspect="auto",
-            cmap=cmap, vmin=vmin, vmax=vmax, interpolation="nearest",
+        im = ax.pcolormesh(
+            dist_edges, z_edges, np.ma.masked_invalid(section), cmap=cmap, vmin=vmin, vmax=vmax,
+            shading="flat", rasterized=True,
         )
         # Above-ground cells are already NaN (transparent) in `section`, so
         # the axes' own white background already reads as "air" - the fill
@@ -1168,6 +1209,8 @@ def render_section_png(
         "image_data_url": f"data:image/png;base64,{png_b64}",
         "distance_m": [float(d) for d in distance_m],
         "elevation_m": [float(z) for z in z_centers],
+        "layer_top_m": [float(z) for z in z_edges[:-1]],
+        "layer_bottom_m": [float(z) for z in z_edges[1:]],
         "vmin": vmin,
         "vmax": vmax,
         "cmap": cmap_name,

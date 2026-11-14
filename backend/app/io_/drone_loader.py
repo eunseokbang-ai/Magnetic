@@ -329,8 +329,31 @@ def _parse_sensys_r3_raw(text: str) -> pd.DataFrame:
     # GGA-only sparse fields.
     for col in ["lat", "lon", "altitude_msl_m"]:
         if out[col].notna().any():
-            out[col] = out[col].interpolate(method="linear", limit_direction="both")
+            out[col] = _fill_over_time(out[col], out["timestamp"])
     return out
+
+
+def _fill_over_time(values: pd.Series, timestamps: pd.Series) -> np.ndarray:
+    """A field logged less often than the magnetometer (GPS position,
+    altitude) filled in between its own readings - linearly in time, and
+    held at the first/last reading before/after them.
+
+    In time, not in row number, which is what a plain
+    Series.interpolate(method="linear") does: the two agree only while
+    every row is the same time apart. Across a dropout they do not - a row
+    1 s after a reading and 9 s before the next one got the halfway value
+    instead of a tenth of the way - and at the join of two flights in one
+    upload the rows of the second flight before its first fix were given
+    heights on the way from the end of the first flight."""
+    v = pd.to_numeric(values, errors="coerce").to_numpy(dtype=float)
+    known = np.isfinite(v)
+    if known.all() or not known.any():
+        return v
+    t = pd.to_datetime(timestamps).astype("int64").to_numpy()
+    if np.any(np.diff(t) < 0) or pd.isna(timestamps).any():
+        # not in time order (it is, wherever this is called from today): fall back to row order
+        return pd.Series(v).interpolate(method="linear", limit_direction="both").to_numpy()
+    return np.interp(t, t[known], v[known])
 
 
 _R3_ASC_COLUMNS = ["timestamp_ms", "sensor_id", "lat", "lon", "total_field_nt", "mag_x_nt", "mag_y_nt", "mag_z_nt"]
@@ -443,7 +466,7 @@ def _finalize(raw: pd.DataFrame) -> pd.DataFrame:
     # formats; interpolate over time so every sample has a usable value.
     for col in ["altitude_msl_m", "geoid_separation_m", "speed_over_ground"]:
         if df[col].notna().any():
-            df[col] = df[col].interpolate(method="linear", limit_direction="both")
+            df[col] = _fill_over_time(df[col], df["timestamp"])
 
     altitude_msl = df["altitude_msl_m"].to_numpy(dtype=float)
     geoid_sep = df["geoid_separation_m"].to_numpy(dtype=float)

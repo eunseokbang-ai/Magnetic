@@ -42,9 +42,10 @@ export default function App() {
   const editing = useProcessingEdits({ ...session, ...uploads, ...grid, ...inversion });
   const {
     setProcessParams, setDrawMode, setLineProfileData, setSmoothing, smoothDrawMode, setSmoothDrawMode,
-    setSmoothHistory, handleShapeDrawn, _afterSmoothingApplied,
+    recordSmoothing, handleShapeDrawn, _afterSmoothingApplied,
   } = editing;
   const interpretation = useInterpretation({ ...session, ...uploads, ...grid, ...inversion, ...editing });
+  const { setRepeatabilityUploadInfo, setRepeatabilityResult } = interpretation;
   const structures = useStructureRemoval({ ...session, ...uploads, ...grid, ...inversion, ...editing, ...interpretation });
   const { removalMethod, _removeStructuresByModel } = structures;
   const measure = useMeasureTool();
@@ -114,6 +115,8 @@ export default function App() {
       setGeologyUnits([]);
     }
     setInversionSummary(resp.inversion_summary || null);
+    setRepeatabilityUploadInfo(resp.repeatability_upload || null);
+    setRepeatabilityResult(null);
   };
 
   const handleLoadProject = async (file) => {
@@ -191,9 +194,7 @@ export default function App() {
         return;
       }
       const summary = await api.applySmoothing(projectId, { mode: "polygon", polygon: latlngCoords });
-      if (Array.isArray(summary.manual_smooth_point_ids)) {
-        setSmoothHistory((prev) => [...prev, summary.manual_smooth_point_ids]);
-      }
+      recordSmoothing(summary);
       await _afterSmoothingApplied(summary);
     } catch (e) {
       handleError(e);

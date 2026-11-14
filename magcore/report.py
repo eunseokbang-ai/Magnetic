@@ -133,6 +133,12 @@ def generate_report_markdown(
     if diurnal:
         overlap_note = "정상 (비행-베이스 시간 겹침)" if diurnal.get("has_overlap") else "⚠ 베이스와 비행 시간이 겹치지 않음"
         lines.append(f"- **일변화 보정**: {overlap_note}, 기준값 {_fmt(diurnal.get('base_reference_value'))} nT")
+        unsupported = diurnal.get("pct_extrapolated") or 0.0
+        if diurnal.get("has_overlap") and unsupported > 0.05:
+            lines.append(
+                f"  - ⚠ 측점의 {unsupported:.1f}%는 베이스 기록이 없는 시간(기록 시작 전·종료 후, 또는 기록 중간의 10분 넘는 공백)에 "
+                "측정되었습니다 - 그 구간의 일변화 보정값은 앞뒤 기록을 이어 붙인 것이라 근거가 없습니다."
+            )
 
     hc = process_summary.get("heading_correction")
     if hc and hc.get("applied"):

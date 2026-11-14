@@ -65,9 +65,12 @@ class BlockLevelingMixin:
         total = np.zeros(len(base), dtype=float)
         touched = False
         for s in self.block_shifts:
-            if skip_files and skip_files & set(s["files"]):
+            # only the files being re-estimated are left unshifted; the
+            # other files of the same entry keep theirs
+            files = [f for f in s["files"] if not (skip_files and f in skip_files)]
+            if not files:
                 continue
-            rows = np.isin(file_index, s["files"])
+            rows = np.isin(file_index, files)
             if not rows.any():
                 continue
             total[rows] += BlockShift.from_dict(s).value_at(base["x"].to_numpy()[rows], base["y"].to_numpy()[rows])
@@ -154,7 +157,7 @@ class BlockLevelingMixin:
             raise ProjectError("자료 처리를 먼저 실행하세요.")
         target = sorted(set(req.target_files))
         if req.mode == "reset":
-            self.block_shifts = [s for s in self.block_shifts if target and not (set(s["files"]) & set(target))]
+            self.block_shifts = self._shifts_without(target) if target else []
         else:
             if not target:
                 raise ProjectError("맞출 블록의 파일을 고르세요.")
@@ -167,7 +170,24 @@ class BlockLevelingMixin:
                 entry = {**self._with_reach(shift, target), "source": "overlap", "reference_files": sorted(set(req.reference_files))}
             entry["files"] = target
             # one shift per file: a new one replaces whatever those files had
-            self.block_shifts = [s for s in self.block_shifts if not (set(s["files"]) & set(target))] + [entry]
+            self.block_shifts = self._shifts_without(target) + [entry]
+        downstream = self._levelling_changed()
         self._rebuild_processed()
+        self._note_downstream("블록 레벨 보정을 바꾸기", downstream["height_normalization_reset"])
         self.mark_changed()
-        return {"shifts": self._block_shift_summaries(), "process_summary": self.process_summary()}
+        return {"shifts": self._block_shift_summaries(), **downstream, "process_summary": self.process_summary()}
+
+    def _shifts_without(self, files: list[int]) -> list[dict]:
+        """The stored shifts with the given files taken out of them. An
+        entry that also covers other files keeps those: files A and B
+        shifted together and then B redone alone must leave A as it was
+        (dropping the whole entry, as this did, quietly put A's step back)."""
+        gone = set(files)
+        out = []
+        for s in self.block_shifts:
+            left = [f for f in s["files"] if f not in gone]
+            if len(left) == len(s["files"]):
+                out.append(s)
+            elif left:
+                out.append({**s, "files": left})
+        return out

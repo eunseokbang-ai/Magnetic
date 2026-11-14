@@ -156,7 +156,11 @@ def find_repeat_passes(
         profiles[int(line_id)] = {
             "xy": where,
             "across": float(np.median(group["across"])),
-            "flight": int(np.median(group["flight"])),
+            # the flight most of the line's readings come from. The median
+            # of the flight numbers named a flight the line is not in at all
+            # when it was flown half in flight 0 and half in flight 2 - and
+            # that flight then got the line's offset.
+            "flight": int(group["flight"].mode().iloc[0]),
             "time": pd.Timestamp(group["timestamp"].min()),
             "bins": binned,
         }

@@ -247,6 +247,7 @@ class PersistenceMixin:
             drone_raw = self.drone_raw
             base_raw = self.base_raw
             calibration_raw = self.calibration_raw
+            repeatability_raw = self.repeatability_raw
             meta = self._bundle_meta()
             dem_bytes = self.dem_bytes
             inversion_npz = self.export_inversion_npz() if self.inversion_result is not None else None
@@ -254,7 +255,7 @@ class PersistenceMixin:
             reference_files = {f"reference/{i}.tif": data for i, data in enumerate(self.reference_layers.values())}
             reference_vectors = dict(self.reference_vectors)
         return _write_bundle(drone_raw, base_raw, calibration_raw, meta, dem_bytes, inversion_npz,
-                             reference_files, reference_vectors)
+                             reference_files, reference_vectors, repeatability_raw)
 
     def _bundle_meta(self) -> dict:
         meta = {
@@ -306,6 +307,18 @@ class PersistenceMixin:
                 self.drone_raw = _read_frame(zf, names, "drone_raw")
                 self.base_raw = _read_frame(zf, names, "base_raw")
                 self.calibration_raw = _read_frame(zf, names, "calibration_raw")
+                # The repeatability test flight: saved since 2026-11, so the
+                # test can be analysed again after reopening instead of
+                # asking for the file once more.
+                self.repeatability_raw = _read_frame(zf, names, "repeatability_raw")
+                self.repeatability_summary_cache = None
+                # What this project held before the file was opened over it:
+                # the processed table and edits (left in place when the file
+                # cannot be replayed), an inversion the file does not have,
+                # and the sensor-height correction - which the replay below
+                # would otherwise write into the new table before the file's
+                # own is put back.
+                self._reset_processing_state()
 
                 meta = json.loads(zf.read("meta.json").decode("utf-8"))
                 self.base_source = meta.get("base_source") if self.base_raw is not None else None
@@ -352,8 +365,7 @@ class PersistenceMixin:
                     overrides = meta.get("manual_overrides") or {}
                     if overrides:
                         self.manual_overrides = {int(k): v for k, v in overrides.items()}
-                        self.grid_cache = {}
-                        self.transform_cache = {}
+                        self._invalidate_derived()
                     # Stored as fitted models, not refitted: the result is
                     # exactly what was saved.
                     self.source_removals = [
@@ -402,6 +414,8 @@ class PersistenceMixin:
                 progress.report("역산 결과 복원", 0.92)
                 if "inversion.npz" in names and processed:
                     self.import_inversion_npz(zf.read("inversion.npz"))
+                # what the file held was computed from the readings it holds
+                self._mark_derived_current()
         except zipfile.BadZipFile as exc:
             raise ProjectError(f"프로젝트 파일을 열 수 없습니다 (손상되었거나 zip 형식이 아닙니다): {exc}") from exc
         except BundleFrameError as exc:
@@ -431,6 +445,12 @@ class PersistenceMixin:
             "inversion_summary": inversion_summary or None,
             "params": self.last_params.model_dump() if self.last_params is not None else None,
             "reference_layers": self.reference_layer_descriptors(),
+            # the repeatability test flight saved with the project, so its panel can analyse it again
+            "repeatability_upload": (
+                {"n_points": len(self.repeatability_raw),
+                 "time_range": [self.repeatability_raw["timestamp"].min().isoformat(), self.repeatability_raw["timestamp"].max().isoformat()]}
+                if self.repeatability_raw is not None and len(self.repeatability_raw) else None
+            ),
         }
         if processed:
             result["process_summary"] = self.process_summary()
@@ -438,7 +458,8 @@ class PersistenceMixin:
 
 
 def _write_bundle(drone_raw, base_raw, calibration_raw, meta, dem_bytes, inversion_npz,
-                  reference_files: dict | None = None, reference_vectors: dict | None = None) -> bytes:
+                  reference_files: dict | None = None, reference_vectors: dict | None = None,
+                  repeatability_raw=None) -> bytes:
     """The project as one zip. The readings go in as binary column arrays
     (bundle_frames.py: an npz read with allow_pickle=False), not CSV:
     measured on the 74-file HaeNam block (965k rows), CSV took 6.9 s to
@@ -455,6 +476,8 @@ def _write_bundle(drone_raw, base_raw, calibration_raw, meta, dem_bytes, inversi
             zf.writestr("base_raw.npz", frame_to_bytes(base_raw))
         if calibration_raw is not None:
             zf.writestr("calibration_raw.npz", frame_to_bytes(calibration_raw))
+        if repeatability_raw is not None:
+            zf.writestr("repeatability_raw.npz", frame_to_bytes(repeatability_raw))
         zf.writestr("meta.json", json.dumps(meta))
         if dem_bytes is not None:
             zf.writestr("dem.tif", dem_bytes)

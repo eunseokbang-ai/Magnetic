@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import * as api from "../api";
 import { DEFAULT_PARAMS } from "../appDefaults";
 import { summariseRun } from "../lib/runSelection";
@@ -40,6 +40,22 @@ export default function useProcessingEdits(app) {
   // point_ids call, regardless of whether entries came from the map
   // polygon tool or the time-series drag-select.
   const [smoothHistory, setSmoothHistory] = useState([]);
+  // The smoothed set as it was before the first smoothing of this screen
+  // session: what the last "undo" goes back to. Empty for a fresh run; the
+  // set a reopened project came with otherwise - undoing one new smoothing
+  // used to clear that too.
+  const smoothBaselineRef = useRef([]);
+
+  // Every smoothing response goes through here: the full set after it joins
+  // the undo history, and the set before the first one becomes the baseline.
+  const recordSmoothing = (summary) => {
+    if (!Array.isArray(summary?.manual_smooth_point_ids)) return;
+    const before = Array.isArray(summary.manual_smooth_point_ids_before) ? summary.manual_smooth_point_ids_before : [];
+    setSmoothHistory((prev) => {
+      if (prev.length === 0) smoothBaselineRef.current = before;
+      return [...prev, summary.manual_smooth_point_ids];
+    });
+  };
 
   // manual-exclude responses carry just the (point_id -> excluded) delta,
   // not the whole point list (lat/lon/value/line_id/timestamp never
@@ -74,6 +90,9 @@ export default function useProcessingEdits(app) {
 
   const handleSetValueField = async (value) => {
     setValueField(value);
+    // The grid on the map was made from the other value. Left up, it was
+    // the old numbers under the new name (the legend follows the selector).
+    if (value !== valueField) setOverlay(null);
     if (projectId && processSummary) {
       try {
         await refreshPoints(projectId, value);
@@ -216,9 +235,7 @@ export default function useProcessingEdits(app) {
       setError(null);
       setSmoothing(true);
       const summary = await api.applySmoothing(projectId, { mode: "point_ids", point_ids: pointIds });
-      if (Array.isArray(summary.manual_smooth_point_ids)) {
-        setSmoothHistory((prev) => [...prev, summary.manual_smooth_point_ids]);
-      }
+      recordSmoothing(summary);
       await _afterSmoothingApplied(summary);
     } catch (e) {
       handleError(e);
@@ -239,7 +256,7 @@ export default function useProcessingEdits(app) {
       setError(null);
       setSmoothing(true);
       const newHistory = smoothHistory.slice(0, -1);
-      const target = newHistory.length > 0 ? newHistory[newHistory.length - 1] : [];
+      const target = newHistory.length > 0 ? newHistory[newHistory.length - 1] : smoothBaselineRef.current;
       let summary = await api.applySmoothing(projectId, { mode: "reset" });
       if (target.length > 0) {
         summary = await api.applySmoothing(projectId, { mode: "point_ids", point_ids: target });
@@ -280,7 +297,7 @@ export default function useProcessingEdits(app) {
     processParams, setProcessParams, processing, setProcessing, drawMode, setDrawMode, drawAction,
     setDrawAction, showRampPoints, setShowRampPoints, flightPathEditorOpen, setFlightPathEditorOpen,
     lineProfileData, setLineProfileData, lineProfileLoadingId, setLineProfileLoadingId, smoothing,
-    setSmoothing, smoothDrawMode, setSmoothDrawMode, smoothHistory, setSmoothHistory, applyExclusionDelta,
+    setSmoothing, smoothDrawMode, setSmoothDrawMode, smoothHistory, setSmoothHistory, recordSmoothing, applyExclusionDelta,
     handleProcess, handleSetValueField, handleToggleLines, handleShapeDrawn, handleResetManual,
     handleManualExcludePointIds, handleShowLineProfile, _afterSmoothingApplied, handleApplySmoothing,
     handleUndoSmoothing, handleResetAllSmoothing, editablePoints, runSelectEnabled, setRunSelectEnabled,

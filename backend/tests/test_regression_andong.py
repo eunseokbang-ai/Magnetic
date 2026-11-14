@@ -103,15 +103,22 @@ def test_corrections(andong):
     _close(h["offset_nt"], 3.4078)
     lv = p["statistical_leveling"]
     assert lv["applied"] is True and lv["n_pairs"] == 36
-    _close(lv["max_shift_nt"], 17.332)
-    _close(lv["rms_shift_nt"], 6.6166)
+    # Since 2026-11-14 the levelling trend is fitted against where the lines
+    # are, not their rank (statistical_leveling._line_positions). The Andong
+    # lines are 100 m apart except one re-flown 16 m from its neighbour,
+    # which rank counted as a whole step: by rank these were 17.332 / 6.6166
+    # / 2.6092, and the anomaly statistics -1382.93 / 1742.38 / 470.309 /
+    # 12.681. Filtering each flight as its own record, changed the same
+    # day, moved none of them.
+    _close(lv["max_shift_nt"], 17.279)
+    _close(lv["rms_shift_nt"], 6.5183)
     _close(lv["roughness_before_nt"], 11.637)
-    _close(lv["roughness_after_nt"], 2.6092)
+    _close(lv["roughness_after_nt"], 2.7751)
     a = p["anomaly_stats"]
-    _close(a["min"], -1382.93)
-    _close(a["max"], 1742.38)
-    _close(a["std"], 470.309)
-    assert a["mean"] == pytest.approx(12.681, abs=0.05)
+    _close(a["min"], -1382.96)
+    _close(a["max"], 1742.34)
+    _close(a["std"], 470.271)
+    assert a["mean"] == pytest.approx(12.706, abs=0.05)
 
 
 def test_diagnostics_all_ran(andong):

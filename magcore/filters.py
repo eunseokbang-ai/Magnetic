@@ -14,6 +14,38 @@ def estimate_sample_rate_hz(timestamps: pd.Series) -> float:
     return 1.0 / dt.median()
 
 
+# Readings more than this far apart in time are different records - another
+# flight, or the logger restarted - not neighbouring samples of one. The
+# MagArrow's own dropouts are about 1 s and stay inside a record.
+RECORD_GAP_SECONDS = 5.0
+
+
+def filter_by_record(values: np.ndarray, timestamps: pd.Series, filter_fn, **kwargs) -> np.ndarray:
+    """Run one of the time-series filters below over each continuous record
+    separately, each at its own sampling rate.
+
+    Flights uploaded together arrive as one table in time order. Filtering
+    that table as one series did two things it should not: the last second
+    of one flight and the first second of the next - minutes or days apart,
+    on the ground at different levels - were smoothed into each other; and
+    one sampling rate (the median over all of them) set the filter for all,
+    so with a 10 Hz and a 100 Hz flight in one upload a 1 Hz cut-off acted
+    on the 10 Hz one as a 0.1 Hz cut-off. A record too short to filter is
+    left as it is."""
+    values = np.asarray(values, dtype=float)
+    ts = pd.Series(timestamps).reset_index(drop=True)
+    t = ts.astype("int64").to_numpy() / 1e9
+    edges = [0, *(np.nonzero(np.diff(t) > RECORD_GAP_SECONDS)[0] + 1).tolist(), len(values)]
+    if len(edges) == 2:
+        return filter_fn(values, ts, **kwargs)
+    out = values.copy()
+    for start, stop in zip(edges[:-1], edges[1:]):
+        if stop - start < 3:
+            continue
+        out[start:stop] = filter_fn(values[start:stop], ts.iloc[start:stop], **kwargs)
+    return out
+
+
 def lowpass_filter(
     values: np.ndarray,
     timestamps: pd.Series,
@@ -24,7 +56,10 @@ def lowpass_filter(
     sampled time series. Falls back to returning the input unchanged for
     series too short to filter."""
     n = len(values)
-    if n < order * 3 + 1:
+    # filtfilt pads each end with 3 * (order + 1) samples and needs more
+    # than that to be there (it was `order * 3 + 1` here, two short: a
+    # record of 13 to 15 samples raised instead of being passed through)
+    if n <= 3 * (order + 1):
         return np.asarray(values, dtype=float)
 
     fs = estimate_sample_rate_hz(timestamps)

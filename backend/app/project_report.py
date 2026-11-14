@@ -11,6 +11,9 @@ from magcore import progress
 from magcore.report_document import grid_figure, label, lines_figure, series_figure, to_docx, to_html, to_pdf
 from magcore.transforms import analytic_signal, reduction_to_pole, vertical_derivative
 
+from magcore.inversion import interpretable_susceptibility
+
+from .models import DEFAULT_GRID_METHOD
 from .project_common import ProjectError, _as_job
 
 # A report map does not need the screen's finest grid, and a 10 Hz survey
@@ -53,7 +56,7 @@ class ReportMixin:
             "4.")
 
         progress.report("격자 보간", 0.2)
-        grid = self._grid_for("anomaly", cell)
+        grid = self._grid_for("anomaly", cell, DEFAULT_GRID_METHOD)
         values = self._apply_display_boundary(grid.values, grid)
         note = label(f"셀 {cell:g} m, 등치선 포함. 색 범위는 2~98 백분위.", f"Cell {cell:g} m, with contours. Colour range: 2nd-98th percentile.")
         add("anomaly", label("자력 이상도", "Magnetic anomaly"), note,
@@ -98,10 +101,16 @@ class ReportMixin:
             progress.report("역산 단면", 0.9)
             result = self.inversion_result
             chi = result.susceptibility
-            top = np.where(result.mesh.active[:, :, 0], chi[:, :, 0], np.nan) if chi.ndim == 3 else None
+            # only cells with data above them, as on screen (the padding
+            # ring outside the survey is solved but is not a result)
+            top = interpretable_susceptibility(result)[:, :, 0] if chi.ndim == 3 else None
+            stale = self.is_stale("inversion_result")
             if top is not None and np.isfinite(top).any():
                 add("inversion", label("역산 자화율 (최상부 층)", "Inverted susceptibility (top layer)"),
-                    label("유도자화만 가정한 역산이다(보고서의 잔류자화 확인 참조).", "Induced magnetization assumed."),
+                    label("유도자화만 가정한 역산이다(보고서의 잔류자화 확인 참조)."
+                          + (" 주의: 이 역산은 측점 자료를 마지막으로 바꾸기 전에 계산한 것이다 - 현재 자료로 다시 실행해야 한다." if stale else ""),
+                          "Induced magnetization assumed."
+                          + (" Note: computed before the readings were last changed; rerun on the current data." if stale else "")),
                     grid_figure(top, result.mesh.x_centers, result.mesh.y_centers, label("역산 자화율 (최상부 층)", "Inverted susceptibility (top layer)"),
                                 "SI", cmap="viridis", symmetric=False), "7.")
         return figures
