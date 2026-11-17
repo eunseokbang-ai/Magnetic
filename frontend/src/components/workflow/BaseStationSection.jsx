@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useApp } from "../../AppContext";
 import IntermagnetPanel from "../IntermagnetPanel";
-import { describeDays, observatoryWarnings } from "../../lib/observatoryFolder";
+import { canPickFolderHandle } from "../../lib/folderAccess";
+import { describeDays, observatoryCsvName, observatoryWarnings } from "../../lib/observatoryFolder";
 import { Field, ProgressBar, bodyStyle, buttonStyle, inputStyle, sectionStyle, summaryStyle } from "./shared";
 
 // Workflow step 2: the base station (diurnal) record - an uploaded log, an
@@ -13,7 +14,8 @@ export default function BaseStationSection() {
     handleApplyNearestIntermagnet, handleCancelIntermagnetPreview, handleCancelNearestIntermagnetPreview,
     handleExportNearestIntermagnetCsv, handleFetchIntermagnet, handleFetchNearestIntermagnet,
     handleShowBaseTimeseries, handleShowNearestIntermagnetComparison, handleUploadBase, handleUploadIaga2002,
-    handleUploadObservatoryFolder,
+    handlePickObservatoryFolder, handleSaveObservatoryCsv, handleUploadObservatoryFolder,
+    observatoryCsvNote, observatoryCsvSaving, observatoryFolderName,
     intermagnetApplying, intermagnetError, intermagnetLoading, intermagnetPreview,
     nearestIntermagnetApplying, nearestIntermagnetComparisonLoading, nearestIntermagnetCsvFilename,
     nearestIntermagnetError, nearestIntermagnetHasResult, nearestIntermagnetLoading,
@@ -22,8 +24,18 @@ export default function BaseStationSection() {
   } = useApp();
 
   const [baseFileNames, setBaseFileNames] = useState([]);
+  // null = the name made from the observatory code and the days
+  const [observatoryCsvFilename, setObservatoryCsvFilename] = useState(null);
+  const observatoryInputRef = useRef(null);
   const dp = processParams.diurnal_params;
   const updateDiurnal = (key, val) => setProcessParams((p) => ({ ...p, diurnal_params: { ...p.diurnal_params, [key]: val } }));
+  const afterObservatoryFolder = (ok) => {
+    if (ok !== true) return;
+    setBaseFileNames([]);
+    setObservatoryCsvFilename(null);       // other days, another name
+    if (dp.mode === "assume_constant") updateDiurnal("mode", "base_station");
+  };
+  const observatorySource = baseSummary?.source?.type === "observatory_files" ? baseSummary.source : null;
 
   return (
     <details id="wf-section-base" style={sectionStyle} open>
@@ -69,31 +81,88 @@ export default function BaseStationSection() {
               여러 날짜 파일을 하나로 이어 베이스 자료로 바로 사용합니다. 현장 베이스가 없는 국내 탐사에서는 주변 관측소
               합성보다 이쪽이 안정적입니다.
             </div>
-            <label style={{ ...buttonStyle, display: "inline-block", cursor: "pointer" }}>
+            <button
+              type="button"
+              style={buttonStyle}
+              data-testid="observatory-folder-pick"
+              onClick={async () => {
+                // picked this way, the joined record can be saved back into the folder
+                const ok = handlePickObservatoryFolder ? await handlePickObservatoryFolder() : "fallback";
+                if (ok === "fallback") observatoryInputRef.current?.click();
+                else afterObservatoryFolder(ok);
+              }}
+            >
               📁 청양 자료 폴더 선택
-              <input
-                type="file"
-                multiple
-                // a folder, not files: Chrome/Edge hand back everything under it
-                ref={(el) => {
-                  if (el) {
-                    el.setAttribute("webkitdirectory", "");
-                    el.setAttribute("directory", "");
-                  }
-                }}
-                style={{ display: "none" }}
-                data-testid="observatory-folder-input"
-                onChange={async (e) => {
-                  const picked = e.target.files;
-                  const ok = await handleUploadObservatoryFolder(picked);
-                  e.target.value = "";     // the same folder can be picked again after adding a day
-                  if (ok) {
-                    setBaseFileNames([]);
-                    if (dp.mode === "assume_constant") updateDiurnal("mode", "base_station");
-                  }
-                }}
-              />
-            </label>
+            </button>
+            <input
+              type="file"
+              multiple
+              // a folder, not files: Chrome/Edge hand back everything under it
+              ref={(el) => {
+                observatoryInputRef.current = el;
+                if (el) {
+                  el.setAttribute("webkitdirectory", "");
+                  el.setAttribute("directory", "");
+                }
+              }}
+              style={{ display: "none" }}
+              data-testid="observatory-folder-input"
+              onChange={async (e) => {
+                const picked = e.target.files;
+                const ok = await handleUploadObservatoryFolder(picked);
+                e.target.value = "";     // the same folder can be picked again after adding a day
+                afterObservatoryFolder(ok);
+              }}
+            />
+            {canPickFolderHandle() && (
+              <button
+                type="button"
+                onClick={() => observatoryInputRef.current?.click()}
+                style={{ background: "none", border: "none", color: "#5b6b45", textDecoration: "underline", cursor: "pointer", fontSize: 11, marginLeft: 8, padding: 0 }}
+                title="브라우저가 그 폴더를 열어 주지 않을 때(예: 다운로드 폴더 자체) 쓰는 방식입니다. 이렇게 고르면 CSV는 브라우저의 다운로드 폴더에 저장됩니다."
+              >
+                폴더가 열리지 않으면 다른 방식으로 선택
+              </button>
+            )}
+            {observatorySource && handleSaveObservatoryCsv && (
+              <div data-testid="observatory-csv-save" style={{ marginTop: 8, paddingTop: 8, borderTop: "1px dashed #c9d8b6" }}>
+                <div style={{ color: "#5b6b45", marginBottom: 4 }}>
+                  합치고 검토·보정한 자료를 주변 관측소 자료와 같은 형식(timestamp, mag_nT · UTC)의 CSV 하나로 저장합니다.
+                  다른 프로젝트에서 베이스 파일로 그대로 올려 쓸 수 있습니다.
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <input
+                    type="text"
+                    value={observatoryCsvFilename ?? observatoryCsvName(observatorySource)}
+                    onChange={(e) => setObservatoryCsvFilename(e.target.value)}
+                    placeholder="저장할 파일명"
+                    style={{ ...inputStyle, width: 240 }}
+                    data-testid="observatory-csv-filename"
+                  />
+                  <button
+                    type="button"
+                    style={buttonStyle}
+                    disabled={observatoryCsvSaving}
+                    data-testid="observatory-csv-button"
+                    onClick={() => handleSaveObservatoryCsv(observatoryCsvFilename ?? "", observatorySource)}
+                  >
+                    {observatoryCsvSaving ? "저장 중..." : "💾 CSV로 파일 저장"}
+                  </button>
+                </div>
+                <div style={{ color: "#8a7a5c", fontSize: 11, marginTop: 3 }}>
+                  저장 위치: {observatoryFolderName ? `자료를 읽은 '${observatoryFolderName}' 폴더 (처음 저장할 때 브라우저가 쓰기 허용을 묻습니다)` : "브라우저의 다운로드 폴더"}
+                </div>
+                {observatoryCsvNote && (
+                  <div
+                    data-testid="observatory-csv-note"
+                    style={{ color: observatoryCsvNote.level === "error" ? "#dc2626" : observatoryCsvNote.level === "ok" ? "#3d5320" : "#8a7a5c", marginTop: 3 }}
+                  >
+                    {observatoryCsvNote.level === "ok" ? "✓ " : observatoryCsvNote.level === "error" ? "⚠ " : ""}
+                    {observatoryCsvNote.text}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
         <ProgressBar fraction={baseUploadProgress} />

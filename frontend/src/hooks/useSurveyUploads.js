@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import * as api from "../api";
-import { pickObservatoryFiles } from "../lib/observatoryFolder";
+import { canPickFolderHandle, filesOfFolder, writeFileInFolder } from "../lib/folderAccess";
+import { isObservatoryFileName, observatoryCsvName, pickObservatoryFiles } from "../lib/observatoryFolder";
 
 // 자료 올리기: 드론·베이스 파일, INTERMAGNET 관측소, 헤딩 캘리브레이션 비행, 베이스 기록 보기.
 //
@@ -17,6 +18,13 @@ export default function useSurveyUploads(app) {
   const [nearestIntermagnetCsvFilename, setNearestIntermagnetCsvFilename] = useState("intermagnet_nearest_estimate.csv");
   const [droneUploadProgress, setDroneUploadProgress] = useState(null);
   const [baseUploadProgress, setBaseUploadProgress] = useState(null);
+  // The folder the Cheongyang files were read from, when it was picked in
+  // a way that lets a file be written back (lib/folderAccess.js); null
+  // after the plain folder input, or once the page was reloaded.
+  const observatoryFolderRef = useRef(null);
+  const [observatoryFolderName, setObservatoryFolderName] = useState(null);
+  const [observatoryCsvSaving, setObservatoryCsvSaving] = useState(false);
+  const [observatoryCsvNote, setObservatoryCsvNote] = useState(null);
   const [intermagnetPreview, setIntermagnetPreview] = useState(null);
   const [intermagnetLoading, setIntermagnetLoading] = useState(false);
   const [intermagnetApplying, setIntermagnetApplying] = useState(false);
@@ -67,7 +75,7 @@ export default function useSurveyUploads(app) {
 
   // "청양 베이스 자료 이용": every observatory file under the picked folder,
   // used as the base at once. Returns true when the base was replaced.
-  const handleUploadObservatoryFolder = async (fileList) => {
+  const handleUploadObservatoryFolder = async (fileList, folderHandle = null) => {
     const { files } = pickObservatoryFiles(fileList);
     if (files.length === 0) {
       setError("선택한 폴더에 관측소 자료 파일(.min 또는 .sec, 예: cyg20261103pmin.min)이 없습니다.");
@@ -79,12 +87,75 @@ export default function useSurveyUploads(app) {
       const id = await ensureProject();
       const summary = await api.uploadObservatoryFiles(id, files, setBaseUploadProgress);
       setBaseSummary(summary);
+      observatoryFolderRef.current = folderHandle;
+      setObservatoryFolderName(folderHandle ? folderHandle.name : null);
+      setObservatoryCsvNote(null);
       return true;
     } catch (e) {
       handleError(e);
       return false;
     } finally {
       setBaseUploadProgress(null);
+    }
+  };
+
+  // The same, with the folder picked so that the joined record can be
+  // saved back into it. Resolves to true (base replaced), false (failed or
+  // cancelled) or "fallback" (this browser, or this folder, needs the plain
+  // folder input instead).
+  const handlePickObservatoryFolder = async () => {
+    if (!canPickFolderHandle()) return "fallback";
+    let handle;
+    try {
+      handle = await window.showDirectoryPicker({ id: "observatory-folder", mode: "read" });
+    } catch (e) {
+      return e?.name === "AbortError" ? false : "fallback";
+    }
+    try {
+      const { files } = await filesOfFolder(handle, isObservatoryFileName);
+      return await handleUploadObservatoryFolder(files, handle);
+    } catch (e) {
+      handleError(e);
+      return false;
+    }
+  };
+
+  // "CSV로 파일 저장": the joined, checked record as (timestamp, mag_nT) -
+  // into the folder the daily files came from when the page may write
+  // there, as a browser download otherwise.
+  const handleSaveObservatoryCsv = async (filename, source) => {
+    const typed = (filename || "").trim().replace(/\.csv$/i, "");
+    const name = typed ? `${typed}.csv` : observatoryCsvName(source);
+    try {
+      setObservatoryCsvSaving(true);
+      setObservatoryCsvNote(null);
+      const blob = await api.getObservatoryFilesCsv(projectId);
+      const folder = observatoryFolderRef.current;
+      if (folder) {
+        let result = await writeFileInFolder(folder, name, blob);
+        if (result === "exists") {
+          if (!window.confirm(`'${folder.name}' 폴더에 ${name} 파일이 이미 있습니다. 덮어쓸까요?`)) {
+            setObservatoryCsvNote({ level: "info", text: "저장하지 않았습니다. 파일명을 바꿔 다시 저장할 수 있습니다." });
+            return;
+          }
+          result = await writeFileInFolder(folder, name, blob, { overwrite: true });
+        }
+        if (result === "written") {
+          setObservatoryCsvNote({ level: "ok", text: `'${folder.name}' 폴더에 ${name} 파일을 저장했습니다.` });
+          return;
+        }
+      }
+      api.downloadBlob(blob, name);
+      setObservatoryCsvNote({
+        level: "info",
+        text: folder
+          ? `폴더에 쓰는 것이 허용되지 않아, 브라우저의 다운로드 폴더에 ${name} 파일을 저장했습니다.`
+          : `브라우저의 다운로드 폴더에 ${name} 파일을 저장했습니다. 자료가 있는 폴더에 바로 저장하려면 "청양 자료 폴더 선택"으로 폴더를 다시 고른 뒤 저장하세요.`,
+      });
+    } catch (e) {
+      setObservatoryCsvNote({ level: "error", text: e.message || String(e) });
+    } finally {
+      setObservatoryCsvSaving(false);
     }
   };
 
@@ -217,7 +288,9 @@ export default function useSurveyUploads(app) {
     setNearestIntermagnetHasResult, nearestIntermagnetComparison, setNearestIntermagnetComparison,
     nearestIntermagnetComparisonLoading, setNearestIntermagnetComparisonLoading, baseTimeseries,
     setBaseTimeseries, baseTimeseriesLoading, setBaseTimeseriesLoading, handleUploadDrone, handleUploadBase,
-    handleUploadObservatoryFolder, handleUploadIaga2002, handleFetchIntermagnet, handleApplyIntermagnet, handleCancelIntermagnetPreview,
+    handleUploadObservatoryFolder, handlePickObservatoryFolder, handleSaveObservatoryCsv,
+    observatoryFolderName, observatoryCsvSaving, observatoryCsvNote,
+    handleUploadIaga2002, handleFetchIntermagnet, handleApplyIntermagnet, handleCancelIntermagnetPreview,
     handleFetchNearestIntermagnet, handleApplyNearestIntermagnet, handleCancelNearestIntermagnetPreview,
     handleExportNearestIntermagnetCsv, handleShowNearestIntermagnetComparison,
     handleUploadHeadingCalibration,

@@ -7,6 +7,8 @@ own) and are only meant to be used through it.
 """
 from __future__ import annotations
 
+import pandas as pd
+
 from magcore.intermagnet import (
     DEFAULT_MAX_STATION_DISTANCE_KM,
     IagaParseError,
@@ -122,6 +124,39 @@ class ObservatoryMixin:
             self.intermagnet_preview = None
             self.mark_changed()
             return self.base_summary()
+
+    def export_observatory_files_csv(self) -> tuple[bytes, str]:
+        """The folder of observatory files as one record, after the checks
+        of combine_observatory_files (days joined, a disturbed scalar
+        record replaced by the vector total, holes in F filled) - in the
+        same plain (timestamp, mag_nT) CSV as export_nearest_intermagnet_csv,
+        times in UTC, so it can be kept beside the daily files and used as
+        an ordinary base upload in another project (io_/base_loader.py
+        reads it back; the processing step leaves a 1-minute record like
+        this one unfiltered - see store.py::_is_observatory_record).
+
+        Values are written to 0.001 nT: the files carry 0.01 nT, and the
+        vector total computed from X/Y/Z would otherwise print 12 digits
+        of arithmetic noise. Returns the bytes and a file name made of the
+        observatory code and the first and last day."""
+        source = self.base_source or {}
+        if self.base_raw is None or source.get("type") != "observatory_files":
+            raise ProjectError("먼저 청양(관측소) 자료 폴더를 선택해 베이스 자료로 불러오세요.")
+        df = self.base_raw
+        out = pd.DataFrame(
+            {
+                "timestamp": df["timestamp"].dt.strftime("%Y-%m-%d %H:%M:%S"),
+                "mag_nT": df["mag"].round(3),
+            }
+        )
+        days = sorted(d["date"] for d in source.get("days", []))
+        code = (source.get("iaga_code") or "observatory").lower()
+        if days:
+            span = days[0].replace("-", "") if len(days) == 1 else f"{days[0].replace('-', '')}_{days[-1].replace('-', '')}"
+            name = f"{code}_base_{span}.csv"
+        else:
+            name = f"{code}_base.csv"
+        return out.to_csv(index=False).encode("utf-8"), name
 
     def fetch_nearest_intermagnet_preview(
         self,

@@ -406,6 +406,26 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
         self.mark_changed()
         return self.base_summary()
 
+    def _is_observatory_record(self) -> bool:
+        """Whether the base is an observatory's filtered minute record
+        rather than a field logger's: a folder of observatory files, or
+        any base sampled every OBSERVATORY_RECORD_MIN_STEP_SECONDS or
+        slower (a field base logs every 1-10 s; an observatory record,
+        its CSV export and a nearest-observatory estimate are 60 s).
+
+        Measured 2026-11-17 on the saved 60 s CSVs of four surveys put
+        back in as base files: the field-logger QC changed 3 % of the
+        values every time - 145 of 5,760 by up to 1.0 nT (Cheongyang,
+        GaSaDo), 172 by up to 2.4 nT (GaSaDo nearest estimate), 92 by up
+        to 0.7 nT (AnDong), 438 by up to 3.1 nT (a ten-day estimate) - and dropped
+        the first and last minute."""
+        if (self.base_source or {}).get("type") == "observatory_files":
+            return True
+        if self.base_raw is None or len(self.base_raw) < 3:
+            return False
+        step = self.base_raw["timestamp"].sort_values().diff().dt.total_seconds().median()
+        return bool(np.isfinite(step) and step >= OBSERVATORY_RECORD_MIN_STEP_SECONDS)
+
     def _survey_centroid(self) -> tuple[float, float] | None:
         if self.drone_raw is None or len(self.drone_raw) == 0:
             return None
@@ -755,7 +775,10 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
             # is used as it is. (The disturbed scalar record such a file can
             # contain is dealt with on reading, against the file's own
             # X/Y/Z - see intermagnet.py::combine_observatory_files.)
-            observatory_record = (self.base_source or {}).get("type") == "observatory_files"
+            # The same record can come in by another door - saved as CSV
+            # and uploaded as a base file, or fetched - so it is known by
+            # its sampling, not only by how it was loaded.
+            observatory_record = self._is_observatory_record()
             base_qc_result = process_base_station(
                 self.base_raw,
                 trim_enabled=bqc.trim_enabled and not observatory_record,
@@ -1981,6 +2004,10 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
 
 # Results kept on the project that are computed from the readings in use,
 # and what the screen calls them. See Project.data_revision.
+# A base sampled this slowly is an observatory's minute record, not a field
+# logger's - see Project._is_observatory_record.
+OBSERVATORY_RECORD_MIN_STEP_SECONDS = 30.0
+
 DERIVED_RESULTS = {
     "inversion_result": "3차원 역산",
     "euler_summary_cache": "오일러 디컨볼루션",

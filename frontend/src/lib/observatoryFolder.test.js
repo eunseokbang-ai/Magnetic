@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { describeDays, observatoryWarnings, pickObservatoryFiles } from "./observatoryFolder";
+import { describeDays, observatoryCsvName, observatoryWarnings, pickObservatoryFiles } from "./observatoryFolder";
+
+describe("observatoryCsvName", () => {
+  it("is the observatory code with the first and last day", () => {
+    const days = ["2026-11-12", "2026-11-03", "2026-11-10"].map((date) => ({ date }));
+    expect(observatoryCsvName({ iaga_code: "CYG", days })).toBe("cyg_base_20261103_20261112.csv");
+    expect(observatoryCsvName({ iaga_code: "CYG", days: [{ date: "2026-11-03" }] })).toBe("cyg_base_20261103.csv");
+    expect(observatoryCsvName({})).toBe("observatory_base.csv");
+  });
+});
 
 describe("pickObservatoryFiles", () => {
   it("keeps the observatory's day files and leaves the rest of the folder", () => {

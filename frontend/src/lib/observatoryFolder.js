@@ -8,9 +8,13 @@
 // names anything it could not use.
 const OBSERVATORY_FILE = /\.(min|sec)$/i;
 
+export function isObservatoryFileName(name) {
+  return OBSERVATORY_FILE.test(name || "");
+}
+
 export function pickObservatoryFiles(fileList) {
   const all = Array.from(fileList || []);
-  const files = all.filter((f) => OBSERVATORY_FILE.test(f.name));
+  const files = all.filter((f) => isObservatoryFileName(f.name));
   files.sort((a, b) => a.name.localeCompare(b.name));
   return { files, nIgnored: all.length - files.length };
 }
@@ -27,6 +31,17 @@ export function describeDays(days) {
   }
   const short = (iso) => iso.slice(5);
   return runs.map(([a, b]) => (a === b ? short(a) : `${short(a)} ~ ${short(b)}`)).join(", ");
+}
+
+// The name the joined record is saved under: the observatory code and the
+// first and last day, e.g. cyg_base_20261103_20261112.csv (the server
+// builds the same name - project_observatory.py::export_observatory_files_csv).
+export function observatoryCsvName(source) {
+  const days = (source?.days || []).map((d) => d.date.replaceAll("-", "")).sort();
+  const code = (source?.iaga_code || "observatory").toLowerCase();
+  if (days.length === 0) return `${code}_base.csv`;
+  const span = days.length === 1 ? days[0] : `${days[0]}_${days[days.length - 1]}`;
+  return `${code}_base_${span}.csv`;
 }
 
 // What the user has to know before processing: flight days the folder does

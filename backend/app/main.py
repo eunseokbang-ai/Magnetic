@@ -365,6 +365,15 @@ def _resolve_requested_dates(project, start_str: str | None, end_str: str | None
     return dates
 
 
+@app.get("/api/projects/{project_id}/base/observatory-files/csv")
+def export_observatory_files_csv(project_id: str):
+    """The joined and checked observatory record as (timestamp, mag_nT)
+    CSV - the same shape as the nearest-observatory export."""
+    project = store.get(project_id)
+    data, name = project.export_observatory_files_csv()
+    return Response(content=data, media_type="text/csv", headers={"Content-Disposition": f"attachment; filename={name}"})
+
+
 @app.post("/api/projects/{project_id}/base/intermagnet/fetch")
 def fetch_intermagnet(project_id: str, req: IntermagnetFetchRequest):
     project = store.get(project_id)

@@ -5,6 +5,7 @@ Synthetic files are format-accurate IAGA-2002 text written here; the last
 test reads the real Cheongyang files of the GaSaDo survey when they are on
 this machine (they are not in the repository).
 """
+import io
 import pathlib
 import sys
 
@@ -351,3 +352,80 @@ def test_flight_day_coverage_is_sent_again_when_the_flights_are_uploaded_after_t
     other = client.post("/api/projects").json()["project_id"]
     r = client.post(f"/api/projects/{other}/upload/drone", files={"files": (drone.name, drone.read_bytes(), "text/csv")})
     assert "base_summary" not in r.json()
+
+
+# ---------------------------------------------------------------- saved as one CSV
+
+def test_the_checked_record_is_saved_as_one_csv_in_the_nearest_observatory_format(client):
+    """'CSV로 파일 저장': the days joined and the disturbed scalar day
+    already replaced, as plain (timestamp, mag_nT) rows."""
+    pid = _project_with_drone(client)
+    bump = lambda m: np.where((m > 300) & (m < 500), 6.0 * np.sin((m - 300) / 200 * np.pi), 0.0)   # noqa: E731
+    assert _upload_folder(client, pid, [
+        ("cyg20260722pmin.min", iaga_day("2026-07-22")),
+        ("cyg20260724pmin.min", iaga_day("2026-07-24", scalar_error=bump)),
+    ]).status_code == 200
+
+    r = client.get(f"/api/projects/{pid}/base/observatory-files/csv")
+    assert r.status_code == 200, r.text
+    assert "cyg_base_20260722_20260724.csv" in r.headers["content-disposition"]
+    lines = r.text.splitlines()
+    assert lines[0] == "timestamp,mag_nT"
+    assert lines[1].startswith("2026-07-22 00:00:00,") and lines[-1].startswith("2026-07-24 23:59:00,")
+    assert len(lines) == 1 + 2 * 1440
+
+    saved = pd.read_csv(io.StringIO(r.text))
+    project = store.get(pid)
+    assert np.abs(saved["mag_nT"].to_numpy() - project.base_raw["mag"].to_numpy()).max() <= 0.0005
+    # what is saved is the corrected record: the 6 nT scalar bump is not in it
+    day2 = saved["mag_nT"].to_numpy()[1440:]
+    assert np.abs(np.diff(day2)).max() < 0.2
+
+
+def test_saving_needs_a_folder_loaded_first(client):
+    pid = _project_with_drone(client)
+    r = client.get(f"/api/projects/{pid}/base/observatory-files/csv")
+    assert r.status_code == 400 and "폴더" in r.json()["detail"]
+    base = FIXTURES / "sample_base_station.csv"
+    assert client.post(f"/api/projects/{pid}/upload/base", files={"files": (base.name, base.read_bytes(), "text/csv")}).status_code == 200
+    assert client.get(f"/api/projects/{pid}/base/observatory-files/csv").status_code == 400
+
+
+def test_the_saved_csv_used_as_a_base_file_gives_the_same_result_as_the_folder(client):
+    """The CSV goes back in through the ordinary base upload. It is a
+    1-minute observatory record whichever door it comes through, so the
+    field-logger trim and despike leave it alone (they changed 145 of
+    5,760 values of the real Cheongyang CSV, by up to 1.0 nT)."""
+    pid = _project_with_drone(client)
+    assert _upload_folder(client, pid, [("cyg20260724pmin.min", iaga_day("2026-07-24"))]).status_code == 200
+    r = client.post(f"/api/projects/{pid}/process", json={})
+    assert r.status_code == 200, r.text
+    from_folder = store.get(pid).processed["mag_diurnal_corrected"].to_numpy().copy()
+    csv = client.get(f"/api/projects/{pid}/base/observatory-files/csv").content
+
+    pid2 = _project_with_drone(client)
+    r = client.post(f"/api/projects/{pid2}/upload/base", files={"files": ("cyg_base_20260724.csv", csv, "text/csv")})
+    assert r.status_code == 200, r.text
+    assert r.json()["n_points"] == 1440
+    r = client.post(f"/api/projects/{pid2}/process", json={})
+    assert r.status_code == 200, r.text
+    qc = r.json()["base_qc"]
+    assert qc["skipped_for_observatory_record"] is True
+    assert qc["n_points_corrected"] == 1440 and qc["n_spikes_removed"] == 0
+    from_csv = store.get(pid2).processed["mag_diurnal_corrected"].to_numpy()
+    assert np.abs(from_csv - from_folder).max() < 0.002
+
+
+@pytest.mark.skipif(not (GASADO / "base_CYG").exists(), reason="the GaSaDo Cheongyang files are not on this machine")
+def test_gasado_cheongyang_csv_has_the_vector_total_on_the_disturbed_day(client):
+    pid = client.post("/api/projects").json()["project_id"]
+    files = sorted((GASADO / "base_CYG").glob("cyg*pmin.min"))
+    assert _upload_folder(client, pid, [(f.name, f.read_text(encoding="utf-8", errors="replace")) for f in files]).status_code == 200
+    r = client.get(f"/api/projects/{pid}/base/observatory-files/csv")
+    assert r.status_code == 200, r.text
+    saved = pd.read_csv(io.StringIO(r.text), parse_dates=["timestamp"])
+    assert len(saved) == 1440 * len(files)
+    step = saved["timestamp"].diff().dt.total_seconds()
+    assert step.min() == 60.0                         # every minute once, in order
+    day = saved[saved["timestamp"].dt.strftime("%Y-%m-%d") == "2026-11-11"]["mag_nT"].to_numpy()
+    assert np.abs(np.diff(day)).max() < 1.5           # the scalar record of that day jumps by several nT

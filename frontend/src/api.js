@@ -106,6 +106,13 @@ export function uploadBase(projectId, files, onProgress) {
   return uploadWithProgress(`/projects/${projectId}/upload/base`, form, onProgress);
 }
 
+// The joined and checked record of that folder as (timestamp, mag_nT) CSV.
+// Returned, not downloaded: the caller writes it into the folder it came
+// from when the browser allows that (hooks/useSurveyUploads.js).
+export function getObservatoryFilesCsv(projectId) {
+  return requestBlob(`/projects/${projectId}/base/observatory-files/csv`);
+}
+
 // A folder of observatory files (one IAGA-2002 file per day) as the base
 // station, applied at once - "청양 베이스 자료 이용".
 export function uploadObservatoryFiles(projectId, files, onProgress) {
@@ -523,7 +530,7 @@ async function requestBlobInner(path, options) {
   return res.blob();
 }
 
-function downloadBlob(blob, filename) {
+export function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
