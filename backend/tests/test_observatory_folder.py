@@ -429,3 +429,92 @@ def test_gasado_cheongyang_csv_has_the_vector_total_on_the_disturbed_day(client)
     assert step.min() == 60.0                         # every minute once, in order
     day = saved[saved["timestamp"].dt.strftime("%Y-%m-%d") == "2026-11-11"]["mag_nT"].to_numpy()
     assert np.abs(np.diff(day)).max() < 1.5           # the scalar record of that day jumps by several nT
+
+
+# ---------------------------------------------------------------- downloaded instead of picked
+
+def _service(monkeypatch, days: dict, asked: list | None = None):
+    """Stand in for the data service: `days` maps an ISO date to the text
+    it sends (None = the service has nothing for that day)."""
+    from magcore import intermagnet
+
+    def fake(iaga_code, start_date, days_wanted=1, timeout_seconds=20.0, **kwargs):
+        if asked is not None:
+            asked.append((iaga_code, start_date.isoformat()))
+        text = days.get(start_date.isoformat())
+        if text is None:
+            raise intermagnet.IntermagnetFetchError("no data for that day")
+        return text
+
+    monkeypatch.setattr(intermagnet, "fetch_iaga2002_text", lambda code, d, days=1, timeout_seconds=20.0: fake(code, d, days, timeout_seconds))
+
+
+def test_the_flight_days_of_cheongyang_are_downloaded_and_used_like_a_folder(client, monkeypatch):
+    """'청양 자료 내려받기': no files on disk - the flight days only."""
+    asked = []
+    bump = lambda m: np.where((m > 300) & (m < 500), 6.0 * np.sin((m - 300) / 200 * np.pi), 0.0)   # noqa: E731
+    _service(monkeypatch, {"2026-07-24": iaga_day("2026-07-24", scalar_error=bump)}, asked)
+    pid = _project_with_drone(client)                      # flown 2026-07-24
+
+    r = client.post(f"/api/projects/{pid}/base/observatory-files/fetch")
+    assert r.status_code == 200, r.text
+    summary = r.json()
+    assert asked == [("CYG", "2026-07-24")]                # that day and nothing else
+    source = summary["source"]
+    assert source["type"] == "observatory_files" and source["iaga_code"] == "CYG"
+    assert source["downloaded"] is True and source["dates_not_available"] == []
+    assert [d["date"] for d in source["days"]] == ["2026-07-24"]
+    assert source["days"][0]["scalar_disagreement"] is not None       # the same check as a file gets
+    assert summary["n_points"] == 1440
+    assert summary["flight_coverage"] == [{"date": "2026-07-24", "covered_frac": 1.0}]
+
+    r = client.post(f"/api/projects/{pid}/process", json={})
+    assert r.status_code == 200, r.text
+    assert r.json()["base_qc"]["skipped_for_observatory_record"] is True
+    assert client.get(f"/api/projects/{pid}/base/observatory-files/csv").status_code == 200
+
+
+def test_a_downloaded_record_is_the_same_as_the_folder_of_the_same_days(client, monkeypatch):
+    texts = {"2026-07-23": iaga_day("2026-07-23"), "2026-07-24": iaga_day("2026-07-24")}
+    _service(monkeypatch, texts)
+    pid = _project_with_drone(client)
+    r = client.post(f"/api/projects/{pid}/base/observatory-files/fetch", json={"start_date": "2026-07-23", "end_date": "2026-07-24"})
+    assert r.status_code == 200, r.text
+    downloaded = store.get(pid).base_raw.copy()
+
+    pid2 = _project_with_drone(client)
+    assert _upload_folder(client, pid2, [(f"cyg{d.replace('-', '')}pmin.min", t) for d, t in texts.items()]).status_code == 200
+    from_folder = store.get(pid2).base_raw
+    assert len(downloaded) == len(from_folder) == 2880
+    assert np.array_equal(downloaded["mag"].to_numpy(), from_folder["mag"].to_numpy())
+    assert (downloaded["timestamp"].to_numpy() == from_folder["timestamp"].to_numpy()).all()
+
+
+def test_a_day_the_service_does_not_have_is_named_not_estimated(client, monkeypatch):
+    _service(monkeypatch, {"2026-07-23": iaga_day("2026-07-23"), "2026-07-24": None})
+    pid = _project_with_drone(client)
+    r = client.post(f"/api/projects/{pid}/base/observatory-files/fetch", json={"start_date": "2026-07-23", "end_date": "2026-07-24"})
+    assert r.status_code == 200, r.text
+    summary = r.json()
+    assert summary["source"]["dates_not_available"] == ["2026-07-24"]
+    assert summary["n_points"] == 1440                                     # nothing made up for the 24th
+    assert summary["flight_coverage"] == [{"date": "2026-07-24", "covered_frac": 0.0}]
+
+
+def test_nothing_downloaded_leaves_the_base_as_it_was_and_says_why(client, monkeypatch):
+    _service(monkeypatch, {})
+    pid = _project_with_drone(client)
+    base = FIXTURES / "sample_base_station.csv"
+    before = client.post(f"/api/projects/{pid}/upload/base", files={"files": (base.name, base.read_bytes(), "text/csv")}).json()
+    r = client.post(f"/api/projects/{pid}/base/observatory-files/fetch")
+    assert r.status_code == 400
+    assert "받아오지 못했습니다" in r.json()["detail"] and "폴더 선택" in r.json()["detail"]
+    project = store.get(pid)
+    assert len(project.base_raw) == before["n_points"] and project.base_source is None
+
+
+def test_downloading_needs_flight_days_or_dates(client, monkeypatch):
+    _service(monkeypatch, {})
+    pid = client.post("/api/projects").json()["project_id"]
+    r = client.post(f"/api/projects/{pid}/base/observatory-files/fetch")
+    assert r.status_code == 400 and "드론 자료" in r.json()["detail"]

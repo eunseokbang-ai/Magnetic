@@ -1,6 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { describeDays, observatoryCsvName, observatoryWarnings, pickObservatoryFiles } from "./observatoryFolder";
 
+describe("observatoryWarnings for a downloaded record", () => {
+  it("names the days the service did not have and points at the download, not a folder", () => {
+    const summary = {
+      source: { downloaded: true, dates_not_available: ["2026-11-12"], days: [{ date: "2026-11-11", coverage_frac: 1 }] },
+      flight_coverage: [{ date: "2026-11-11", covered_frac: 1 }, { date: "2026-11-12", covered_frac: 0 }],
+    };
+    const texts = observatoryWarnings(summary).map((w) => w.text);
+    expect(texts[0]).toContain("11-12 (0%)");
+    expect(texts[0]).toContain("다시 내려받거나");
+    expect(texts[0]).not.toContain("폴더에 넣고 다시 선택하세요");
+    expect(texts.some((t) => t.includes("자료 서버에서 받지 못한 날: 11-12"))).toBe(true);
+  });
+
+  it("keeps the folder wording for a picked folder", () => {
+    const summary = { source: { days: [] }, flight_coverage: [{ date: "2026-11-12", covered_frac: 0 }] };
+    expect(observatoryWarnings(summary)[0].text).toContain("폴더에 넣고 다시 선택하세요");
+  });
+});
+
 describe("observatoryCsvName", () => {
   it("is the observatory code with the first and last day", () => {
     const days = ["2026-11-12", "2026-11-03", "2026-11-10"].map((date) => ({ date }));

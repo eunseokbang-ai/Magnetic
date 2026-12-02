@@ -56,7 +56,17 @@ export function observatoryWarnings(summary) {
       text:
         `비행한 날 중 베이스 자료가 모자란 날: ${uncovered
           .map((c) => `${c.date.slice(5)} (${Math.round(c.covered_frac * 100)}%)`)
-          .join(", ")} — 그 날짜 파일을 폴더에 넣고 다시 선택하세요.`,
+          .join(", ")} — ${
+          source.downloaded
+            ? "자료 서버에 그 날짜가 아직 없거나 연결이 끊겼습니다. 잠시 뒤 다시 내려받거나, 직접 받은 파일이 있으면 폴더 선택으로 넣으세요."
+            : "그 날짜 파일을 폴더에 넣고 다시 선택하세요."
+        }`,
+    });
+  }
+  if ((source.dates_not_available || []).length > 0) {
+    out.push({
+      level: "warn",
+      text: `자료 서버에서 받지 못한 날: ${source.dates_not_available.map((d) => d.slice(5)).join(", ")} (추정해서 채우지 않았습니다)`,
     });
   }
   for (const d of source.days || []) {

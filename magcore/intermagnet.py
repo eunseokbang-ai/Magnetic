@@ -609,7 +609,17 @@ def fetch_observatory_day(
 ) -> IagaObservatoryData | None:
     """One observatory, one UT day - from the local cache if it has been
     fetched before, otherwise from the service. None if the day cannot be
-    had right now.
+    had right now. See fetch_observatory_day_text for what is cached."""
+    found = fetch_observatory_day_text(iaga_code, d, timeout_seconds)
+    return found[1] if found is not None else None
+
+
+def fetch_observatory_day_text(
+    iaga_code: str, d: date, timeout_seconds: float = 15.0
+) -> tuple[str, IagaObservatoryData] | None:
+    """The same day as the IAGA-2002 text the service sent and what it
+    parses to - the text is what combine_observatory_files reads, so a
+    downloaded day goes through the checks a hand-downloaded file does.
 
     Only a day that came back substantially complete is cached, and never
     one from the last two days, which may still be filling in. So a run
@@ -621,9 +631,10 @@ def fetch_observatory_day(
     cache_file = _cache_dir() / f"{code}_{d.isoformat()}.iaga2002"
     if cache_file.exists():
         try:
-            data = parse_iaga2002(cache_file.read_text(encoding="utf-8"))
+            text = cache_file.read_text(encoding="utf-8")
+            data = parse_iaga2002(text)
             if _day_coverage(data.df, d) >= _MIN_DAY_COVERAGE:
-                return data
+                return text, data
         except (OSError, IagaParseError):
             pass
     if day_known_unpublished(code, d):
@@ -648,7 +659,59 @@ def fetch_observatory_day(
             cache_file.write_text(text, encoding="utf-8")
         except OSError:
             pass
-    return data
+    return text, data
+
+
+# The observatory a survey in Korea uses when it has no base of its own -
+# see the comparison in docs/TECHNICAL_MANUAL.md 3.7.0 (Cheongyang alone
+# against blends with observatories 560 km and more away).
+CHEONGYANG_IAGA_CODE = "CYG"
+
+
+def fetch_observatory_record(
+    iaga_code: str, dates: list[date], timeout_seconds: float = 20.0
+) -> tuple[IagaObservatoryData, dict]:
+    """Exactly the given days of one observatory, downloaded and joined
+    the way a folder of its day files is (combine_observatory_files): the
+    scalar record checked against the components day by day, holes in F
+    filled - "청양 자료 내려받기", for when the files were not downloaded
+    by hand.
+
+    Checked 2026-12-02 against the four Cheongyang files downloaded by
+    hand for the GaSaDo survey (11-03, 11-10 to 11-12): what the service
+    sends is the same record - 1,440 minutes a day, F and X/Y/Z identical
+    to 0.000 nT, the same "Provisional" data type - at about 2 s a day,
+    and the day before the check was already there.
+
+    A day the service does not have is not estimated from its neighbours
+    (fetch_observatory_dates does that for a blend of stations); it is
+    left out and named in the report's `dates_not_available`, so the
+    flight-day coverage shows it as missing."""
+    code = (iaga_code or "").upper()
+    if not re.fullmatch(r"[A-Z0-9]{3,4}", code):
+        raise IntermagnetFetchError(f"올바르지 않은 IAGA 관측소 코드입니다: {iaga_code!r}")
+    wanted = sorted(set(dates))
+    if not wanted:
+        raise IntermagnetFetchError("내려받을 날짜가 없습니다.")
+    with ThreadPoolExecutor(max_workers=min(_FETCH_WORKERS, len(wanted))) as pool:
+        found = list(pool.map(lambda d: fetch_observatory_day_text(code, d, timeout_seconds), wanted))
+    files = [(f"{code} {d.isoformat()} (내려받음)", f[0]) for d, f in zip(wanted, found) if f is not None]
+    missing = [d.isoformat() for d, f in zip(wanted, found) if f is None]
+    if not files:
+        raise IntermagnetFetchError(
+            f"{code} 관측소의 {wanted[0].isoformat()}"
+            + (f" ~ {wanted[-1].isoformat()}" if len(wanted) > 1 else "")
+            + " 자료를 받아오지 못했습니다. 인터넷 연결을 확인하거나(자료 서버에 닿지 않을 수 있습니다), "
+            "그 날짜 자료가 아직 게시되지 않았을 수 있습니다. 직접 받은 파일이 있으면 폴더 선택으로 넣을 수 있습니다."
+        )
+    data, report = combine_observatory_files(files)
+    # a file holds exactly its day, but nothing outside the asked-for days is kept either way
+    keep = set(wanted)
+    data = replace(data, df=data.df[data.df["timestamp"].dt.date.isin(keep)].reset_index(drop=True))
+    report["days"] = [d for d in report["days"] if date.fromisoformat(d["date"]) in keep]
+    report["downloaded"] = True
+    report["dates_not_available"] = missing
+    return data, report
 
 
 # How long a "nothing published for that day" answer is trusted before the

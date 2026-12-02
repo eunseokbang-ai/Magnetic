@@ -33,6 +33,7 @@ from .models import (
     InversionSlice3DRequest,
     InversionSliceRequest,
     IntermagnetFetchRequest,
+    ObservatoryFetchRequest,
     LineamentRequest,
     LocalRasterRequest,
     ReferenceLayerStateRequest,
@@ -363,6 +364,16 @@ def _resolve_requested_dates(project, start_str: str | None, end_str: str | None
             "시작일·종료일을 직접 입력해 범위를 좁혀주세요."
         )
     return dates
+
+
+@app.post("/api/projects/{project_id}/base/observatory-files/fetch")
+def fetch_observatory_files(project_id: str, req: ObservatoryFetchRequest | None = None):
+    """The folder upload without the files: the flight days of the
+    Cheongyang record, downloaded and used as the base at once."""
+    project = store.get(project_id)
+    req = req or ObservatoryFetchRequest()
+    dates = _resolve_requested_dates(project, req.start_date, req.end_date)
+    return project.fetch_observatory_files(dates, req.iaga_code)
 
 
 @app.get("/api/projects/{project_id}/base/observatory-files/csv")

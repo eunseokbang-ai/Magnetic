@@ -635,6 +635,16 @@ class AutoBoundaryRequest(BaseModel):
     buffer_m: Optional[float] = Field(None, gt=0)
 
 
+class ObservatoryFetchRequest(BaseModel):
+    """Download the Cheongyang record for the survey's own flight days and
+    use it as the base ("청양 자료 내려받기"). Leave the dates unset for the
+    flight days; set both for an explicit span."""
+
+    iaga_code: str = "CYG"
+    start_date: str | None = None
+    end_date: str | None = None
+
+
 class IntermagnetFetchRequest(BaseModel):
     """Downloads IAGA-2002 data for a public INTERMAGNET observatory to use
     as a stand-in base station when no local base was measured - see

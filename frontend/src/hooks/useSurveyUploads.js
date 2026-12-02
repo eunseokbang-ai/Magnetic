@@ -24,6 +24,7 @@ export default function useSurveyUploads(app) {
   const observatoryFolderRef = useRef(null);
   const [observatoryFolderName, setObservatoryFolderName] = useState(null);
   const [observatoryCsvSaving, setObservatoryCsvSaving] = useState(false);
+  const [observatoryFetching, setObservatoryFetching] = useState(false);
   const [observatoryCsvNote, setObservatoryCsvNote] = useState(null);
   const [intermagnetPreview, setIntermagnetPreview] = useState(null);
   const [intermagnetLoading, setIntermagnetLoading] = useState(false);
@@ -96,6 +97,28 @@ export default function useSurveyUploads(app) {
       return false;
     } finally {
       setBaseUploadProgress(null);
+    }
+  };
+
+  // "청양 자료 내려받기": no files at hand - the server downloads the flight
+  // days of the Cheongyang record and uses them the way it uses a folder.
+  // Returns true when the base was replaced.
+  const handleFetchObservatoryFiles = async () => {
+    try {
+      setError(null);
+      setObservatoryFetching(true);
+      const id = await ensureProject();
+      const summary = await api.fetchObservatoryFiles(id);
+      setBaseSummary(summary);
+      observatoryFolderRef.current = null;       // nothing was read from a folder
+      setObservatoryFolderName(null);
+      setObservatoryCsvNote(null);
+      return true;
+    } catch (e) {
+      handleError(e);
+      return false;
+    } finally {
+      setObservatoryFetching(false);
     }
   };
 
@@ -290,6 +313,7 @@ export default function useSurveyUploads(app) {
     setBaseTimeseries, baseTimeseriesLoading, setBaseTimeseriesLoading, handleUploadDrone, handleUploadBase,
     handleUploadObservatoryFolder, handlePickObservatoryFolder, handleSaveObservatoryCsv,
     observatoryFolderName, observatoryCsvSaving, observatoryCsvNote,
+    handleFetchObservatoryFiles, observatoryFetching,
     handleUploadIaga2002, handleFetchIntermagnet, handleApplyIntermagnet, handleCancelIntermagnetPreview,
     handleFetchNearestIntermagnet, handleApplyNearestIntermagnet, handleCancelNearestIntermagnetPreview,
     handleExportNearestIntermagnetCsv, handleShowNearestIntermagnetComparison,

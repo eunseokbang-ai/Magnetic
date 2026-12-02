@@ -10,6 +10,7 @@ from __future__ import annotations
 import pandas as pd
 
 from magcore.intermagnet import (
+    CHEONGYANG_IAGA_CODE,
     DEFAULT_MAX_STATION_DISTANCE_KM,
     IagaParseError,
     IntermagnetFetchError,
@@ -17,6 +18,7 @@ from magcore.intermagnet import (
     combine_observatory_files,
     estimate_base_from_observatories,
     fetch_observatory_dates,
+    fetch_observatory_record,
     haversine_km,
     parse_iaga2002,
     select_nearest_observatories,
@@ -125,6 +127,31 @@ class ObservatoryMixin:
             self.mark_changed()
             return self.base_summary()
 
+    def fetch_observatory_files(self, dates: list, iaga_code: str = CHEONGYANG_IAGA_CODE) -> dict:
+        """The same base as load_observatory_files, without the files: the
+        given days (the survey's own flight days - see _survey_dates) of
+        the Cheongyang record are downloaded and used at once. Needs this
+        server's outbound network; without it the folder upload is the way.
+        The download runs outside the edit lock - it can take a while and
+        changes nothing until it has succeeded."""
+        try:
+            data, report = fetch_observatory_record(iaga_code, dates)
+        except (IntermagnetFetchError, IagaParseError) as exc:
+            raise ProjectError(str(exc)) from exc
+        with self._edit_lock:
+            self.base_raw = data.df
+            self.base_source = {
+                "type": "observatory_files",
+                "station_name": data.station_name,
+                "iaga_code": data.iaga_code,
+                "lat": data.lat,
+                "lon": data.lon,
+                **report,
+            }
+            self.intermagnet_preview = None
+            self.mark_changed()
+            return self.base_summary()
+
     def export_observatory_files_csv(self) -> tuple[bytes, str]:
         """The folder of observatory files as one record, after the checks
         of combine_observatory_files (days joined, a disturbed scalar
@@ -141,7 +168,7 @@ class ObservatoryMixin:
         observatory code and the first and last day."""
         source = self.base_source or {}
         if self.base_raw is None or source.get("type") != "observatory_files":
-            raise ProjectError("먼저 청양(관측소) 자료 폴더를 선택해 베이스 자료로 불러오세요.")
+            raise ProjectError("먼저 청양(관측소) 자료를 폴더 선택이나 내려받기로 베이스 자료로 불러오세요.")
         df = self.base_raw
         out = pd.DataFrame(
             {

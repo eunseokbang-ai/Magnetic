@@ -14,8 +14,8 @@ export default function BaseStationSection() {
     handleApplyNearestIntermagnet, handleCancelIntermagnetPreview, handleCancelNearestIntermagnetPreview,
     handleExportNearestIntermagnetCsv, handleFetchIntermagnet, handleFetchNearestIntermagnet,
     handleShowBaseTimeseries, handleShowNearestIntermagnetComparison, handleUploadBase, handleUploadIaga2002,
-    handlePickObservatoryFolder, handleSaveObservatoryCsv, handleUploadObservatoryFolder,
-    observatoryCsvNote, observatoryCsvSaving, observatoryFolderName,
+    handleFetchObservatoryFiles, handlePickObservatoryFolder, handleSaveObservatoryCsv, handleUploadObservatoryFolder,
+    observatoryCsvNote, observatoryCsvSaving, observatoryFetching, observatoryFolderName,
     intermagnetApplying, intermagnetError, intermagnetLoading, intermagnetPreview,
     nearestIntermagnetApplying, nearestIntermagnetComparisonLoading, nearestIntermagnetCsvFilename,
     nearestIntermagnetError, nearestIntermagnetHasResult, nearestIntermagnetLoading,
@@ -36,6 +36,7 @@ export default function BaseStationSection() {
     if (dp.mode === "assume_constant") updateDiurnal("mode", "base_station");
   };
   const observatorySource = baseSummary?.source?.type === "observatory_files" ? baseSummary.source : null;
+  const flightDates = droneSummary?.flight_dates || [];
 
   return (
     <details id="wf-section-base" style={sectionStyle} open>
@@ -124,6 +125,28 @@ export default function BaseStationSection() {
                 폴더가 열리지 않으면 다른 방식으로 선택
               </button>
             )}
+            {handleFetchObservatoryFiles && (
+              <div data-testid="observatory-fetch" style={{ marginTop: 8, paddingTop: 8, borderTop: "1px dashed #c9d8b6" }}>
+                <div style={{ color: "#5b6b45", marginBottom: 4 }}>
+                  받아 둔 파일이 없으면: 비행한 날짜의 청양 자료만 자료 서버(INTERMAGNET)에서 내려받아 같은 검사를 거쳐
+                  바로 씁니다. 직접 받은 파일과 같은 기록입니다(인터넷 연결 필요).
+                </div>
+                <button
+                  type="button"
+                  style={{ ...buttonStyle, opacity: flightDates.length > 0 ? 1 : 0.5 }}
+                  disabled={flightDates.length === 0 || observatoryFetching}
+                  data-testid="observatory-fetch-button"
+                  onClick={async () => afterObservatoryFolder(await handleFetchObservatoryFiles())}
+                >
+                  {observatoryFetching ? "내려받는 중..." : "🌐 비행 날짜의 청양 자료 내려받기"}
+                </button>
+                <span style={{ color: "#8a7a5c", fontSize: 11, marginLeft: 8 }}>
+                  {flightDates.length > 0
+                    ? `비행한 날 ${flightDates.length}일: ${describeDays(flightDates.map((date) => ({ date })))}`
+                    : "드론 자료를 먼저 올리면 비행한 날짜를 알 수 있습니다."}
+                </span>
+              </div>
+            )}
             {observatorySource && handleSaveObservatoryCsv && (
               <div data-testid="observatory-csv-save" style={{ marginTop: 8, paddingTop: 8, borderTop: "1px dashed #c9d8b6" }}>
                 <div style={{ color: "#5b6b45", marginBottom: 4 }}>
@@ -193,7 +216,8 @@ export default function BaseStationSection() {
               <div data-testid="observatory-folder-summary">
                 <span style={{ color: "#3d5320" }}>
                   출처: {baseSummary.source.station_name === "Cheongyang" ? "청양" : baseSummary.source.station_name}
-                  {baseSummary.source.iaga_code ? ` (${baseSummary.source.iaga_code})` : ""} 관측소 파일{" "}
+                  {baseSummary.source.iaga_code ? ` (${baseSummary.source.iaga_code})` : ""} 관측소{" "}
+                  {baseSummary.source.downloaded ? "자료(자료 서버에서 내려받음)" : "파일"}{" "}
                   {baseSummary.source.days?.length}일치 — {describeDays(baseSummary.source.days)}
                   {baseSummary.source.days?.[0]?.interval_seconds
                     ? ` · ${baseSummary.source.days[0].interval_seconds >= 60 ? `${baseSummary.source.days[0].interval_seconds / 60}분` : `${baseSummary.source.days[0].interval_seconds}초`} 간격`

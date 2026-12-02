@@ -106,6 +106,12 @@ export function uploadBase(projectId, files, onProgress) {
   return uploadWithProgress(`/projects/${projectId}/upload/base`, form, onProgress);
 }
 
+// The same base without the files: the survey's flight days of the
+// Cheongyang record, downloaded by the server and used at once.
+export function fetchObservatoryFiles(projectId, req = {}) {
+  return request(`/projects/${projectId}/base/observatory-files/fetch`, { method: "POST", body: JSON.stringify(req) });
+}
+
 // The joined and checked record of that folder as (timestamp, mag_nT) CSV.
 // Returned, not downloaded: the caller writes it into the folder it came
 // from when the browser allows that (hooks/useSurveyUploads.js).
