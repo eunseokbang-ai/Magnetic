@@ -1,4 +1,5 @@
-import { useState, useRef } from "react";
+import { useMemo, useState, useRef } from "react";
+import { finiteRange, seriesPath } from "../lib/seriesPath";
 
 // Plain-SVG distance-vs-value chart for one flight line's QC profile - no
 // charting library needed for a single polyline + a handful of markers.
@@ -10,6 +11,12 @@ import { useState, useRef } from "react";
 // "선택 구간 스무딩 적용" sends those point_ids to the manual-smoothing
 // endpoint, which linearly interpolates across a ground-structure
 // distortion (house, building, etc.) between the good values on either side.
+const width = 900;
+const height = 340;
+const padding = { left: 60, right: 20, top: 16, bottom: 36 };
+const plotW = width - padding.left - padding.right;
+const plotH = height - padding.top - padding.bottom;
+
 export default function LineProfileView({ data, valueLabel, onClose, onApplySmoothing, smoothing }) {
   const [showRaw, setShowRaw] = useState(true);
   const [dragStart, setDragStart] = useState(null);
@@ -17,35 +24,43 @@ export default function LineProfileView({ data, valueLabel, onClose, onApplySmoo
   const [isDragging, setIsDragging] = useState(false);
   const svgRef = useRef(null);
 
+  // The traces and the marker lists depend on the line and on whether the
+  // raw trace is shown - not on the drag selection. Built here once; they
+  // used to be rebuilt on every mouse move of a drag.
+  const chart = useMemo(() => {
+    if (!data) return null;
+    const { distance_m, value, raw_value, excluded, smoothed } = data;
+    const hasRaw = Array.isArray(raw_value);
+    const xMax = Math.max(finiteRange(distance_m)[1], 1);
+    const [yMinRaw, yMaxRaw] = finiteRange(value, hasRaw && showRaw ? raw_value : null);
+    const yPad = (yMaxRaw - yMinRaw) * 0.08 || 1;
+    const y0 = yMinRaw - yPad;
+    const y1 = yMaxRaw + yPad;
+    const xScale = (d) => padding.left + (d / xMax) * plotW;
+    const yScale = (v) => padding.top + (1 - (v - y0) / (y1 - y0)) * plotH;
+    const marks = (flags) =>
+      Array.isArray(flags)
+        ? distance_m.reduce((acc, d, i) => {
+            if (flags[i] && Number.isFinite(value[i])) acc.push({ i, cx: xScale(d), cy: yScale(value[i]) });
+            return acc;
+          }, [])
+        : [];
+    return {
+      xMax, y0, y1, yMinRaw, yMaxRaw, xScale, yScale,
+      pathD: seriesPath(distance_m, value, xScale, yScale),
+      rawPathD: hasRaw ? seriesPath(distance_m, raw_value, xScale, yScale) : "",
+      excludedMarks: marks(excluded),
+      smoothedMarks: marks(smoothed),
+    };
+  }, [data, showRaw]);
+
   if (!data) return null;
-  const { distance_m, value, raw_value, excluded, smoothed, point_id, line_id } = data;
+  const { distance_m, raw_value, smoothed, point_id, line_id } = data;
   const hasRaw = Array.isArray(raw_value);
   const hasSmoothed = Array.isArray(smoothed);
-
-  const width = 900;
-  const height = 340;
-  const padding = { left: 60, right: 20, top: 16, bottom: 36 };
-  const plotW = width - padding.left - padding.right;
-  const plotH = height - padding.top - padding.bottom;
-
-  const xMax = Math.max(...distance_m, 1);
-  const allSeries = hasRaw && showRaw ? [...value, ...raw_value] : value;
-  const finiteValues = allSeries.filter((v) => v != null && Number.isFinite(v));
-  const yMinRaw = finiteValues.length ? Math.min(...finiteValues) : 0;
-  const yMaxRaw = finiteValues.length ? Math.max(...finiteValues) : 1;
-  const yPad = (yMaxRaw - yMinRaw) * 0.08 || 1;
-  const y0 = yMinRaw - yPad;
-  const y1 = yMaxRaw + yPad;
-
-  const xScale = (d) => padding.left + (d / xMax) * plotW;
-  const yScale = (v) => padding.top + (1 - (v - y0) / (y1 - y0)) * plotH;
+  const { xMax, y0, y1, yMinRaw, yMaxRaw, xScale, yScale, pathD, rawPathD, excludedMarks, smoothedMarks } = chart;
   const xInvert = (px) => Math.max(0, Math.min(xMax, ((px - padding.left) / plotW) * xMax));
-
-  const pathD = distance_m.map((d, i) => `${i === 0 ? "M" : "L"} ${xScale(d).toFixed(1)} ${yScale(value[i]).toFixed(1)}`).join(" ");
-  const rawPathD = hasRaw
-    ? distance_m.map((d, i) => `${i === 0 ? "M" : "L"} ${xScale(d).toFixed(1)} ${yScale(raw_value[i]).toFixed(1)}`).join(" ")
-    : "";
-  const nExcluded = excluded.filter(Boolean).length;
+  const nExcluded = excludedMarks.length;
 
   const selRange = dragStart != null && dragEnd != null ? [Math.min(dragStart, dragEnd), Math.max(dragStart, dragEnd)] : null;
   const selectedPointIds =
@@ -156,13 +171,12 @@ export default function LineProfileView({ data, valueLabel, onClose, onApplySmoo
             <path d={rawPathD} fill="none" stroke="#f59e0b" strokeWidth="1" strokeDasharray="3,2" opacity={0.85} />
           )}
           <path d={pathD} fill="none" stroke="#a9631f" strokeWidth="1.5" />
-          {distance_m.map((d, i) =>
-            excluded[i] ? <circle key={`ex-${i}`} cx={xScale(d)} cy={yScale(value[i])} r={2.5} fill="#dc2626" /> : null
-          )}
-          {hasSmoothed &&
-            distance_m.map((d, i) =>
-              smoothed[i] ? <circle key={`sm-${i}`} cx={xScale(d)} cy={yScale(value[i])} r={2.5} fill="#16a34a" /> : null
-            )}
+          {excludedMarks.map((m) => (
+            <circle key={`ex-${m.i}`} cx={m.cx} cy={m.cy} r={2.5} fill="#dc2626" />
+          ))}
+          {smoothedMarks.map((m) => (
+            <circle key={`sm-${m.i}`} cx={m.cx} cy={m.cy} r={2.5} fill="#16a34a" />
+          ))}
           {selRange && (
             <rect
               x={xScale(selRange[0])}

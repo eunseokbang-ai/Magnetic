@@ -195,7 +195,7 @@ export default function AnalysisPanels() {
         setShowOnMap={setShowContacts}
       />
 
-      <h2 style={{ fontSize: 13, margin: "16px 0 10px 0" }}>14-6. 프로스펙티비티 분석 (광물 타깃 스코어링)</h2>
+      <h2 style={{ fontSize: 13, margin: "16px 0 10px 0" }}>14-6. 광물 유망도 분석 (타깃 스코어링)</h2>
       <ProspectivityPanel
         ready={!!processSummary}
         params={prospectivityParams}
@@ -210,7 +210,7 @@ export default function AnalysisPanels() {
         setShowOverlay={setShowProspectivityOverlay}
       />
 
-      <h2 style={{ fontSize: 13, margin: "16px 0 10px 0" }}>14-7. 지질 단위별 자력이상 통계 (KIGAM 지질도 교차 집계)</h2>
+      <h2 style={{ fontSize: 13, margin: "16px 0 10px 0" }}>14-7. 지질 단위별 자력 이상 통계 (KIGAM 지질도 교차 집계)</h2>
       <GeologyStatsPanel
         ready={!!processSummary}
         params={geologyStatsParams}

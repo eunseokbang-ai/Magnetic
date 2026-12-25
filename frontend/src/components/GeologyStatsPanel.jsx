@@ -39,7 +39,7 @@ export default function GeologyStatsPanel({
     <div style={sectionStyle}>
       <div style={bodyStyle}>
         <div style={{ color: "#8a7a5c" }}>
-          KIGAM 지질도의 암상 폴리곤을 받아 <b>각 측점이 어느 지질 단위 위에 있는지</b> 판정하고, 단위별로 자기이상의
+          KIGAM 지질도의 암상 폴리곤을 받아 <b>각 측점이 어느 지질 단위 위에 있는지</b> 판정하고, 단위별로 자력 이상의
           평균·산포와 해석신호를 표로 냅니다. 격자가 아니라 <b>실제 측점</b>으로 계산하므로 측선 사이의 보간값이
           섞이지 않습니다. 인터넷이 필요하며, 한 번 받은 폴리곤은 저장되어 다음부터는 바로 계산됩니다.
         </div>
@@ -55,7 +55,7 @@ export default function GeologyStatsPanel({
           <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
             <span style={{ color: "#6b5c42" }}>집계 값</span>
             <select style={inputStyle} value={params.value} onChange={(e) => update("value", e.target.value)}>
-              <option value="anomaly">자기이상</option>
+              <option value="anomaly">자력 이상</option>
               <option value="tmi">TMI</option>
             </select>
           </label>
@@ -110,7 +110,7 @@ export default function GeologyStatsPanel({
               </table>
             </div>
             <div style={{ color: "#8a7a5c", fontSize: 11 }}>
-              평균·표준편차·P10~P90은 {params.value === "tmi" ? "TMI" : "자기이상"}(nT), AS는 해석신호(nT/m) 평균입니다.
+              평균·표준편차·P10~P90은 {params.value === "tmi" ? "TMI" : "자력 이상"}(nT), AS는 해석신호(nT/m) 평균입니다.
               표준편차가 큰 단위는 그 안에 자성 차이가 있는 암상이 섞여 있거나 구조물 이상이 남아 있다는 뜻입니다.
               {result.attribution ? ` ${result.attribution}.` : ""}
             </div>

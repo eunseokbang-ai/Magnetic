@@ -90,8 +90,8 @@ export default function InversionPanel({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ fontSize: 12, color: "#4a3d28" }}>
-        관측 자력이상으로 지하 자화율(SI) 분포를 추정하는 실험적 3차원 역산입니다. 아래에서 지질도 등 given information(사전
-        지질정보)을 선택적으로 제공하면 그 정보를 반영해 더 나은 결과를 얻을 수 있습니다. 측선 자료 처리를 먼저 완료해야 실행할
+        관측 자력 이상으로 지하 자화율(SI) 분포를 추정하는 실험적 3차원 역산입니다. 아래에서 지질도 등 사전 지질정보(given
+        information)를 선택적으로 제공하면 그 정보를 반영해 더 나은 결과를 얻을 수 있습니다. 측선 자료 처리를 먼저 완료해야 실행할
         수 있습니다.
       </div>
 
@@ -161,10 +161,10 @@ export default function InversionPanel({
       </div>
 
       <div style={{ border: "1px solid #e6dac0", borderRadius: 6, padding: 8 }}>
-        <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>지질 정보 (선택 — given information)</div>
+        <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>사전 지질정보 (선택)</div>
         <div style={{ fontSize: 11, color: "#8a7a5c", marginBottom: 6 }}>
           지질도 래스터가 있다면 위 "12. 참조 레이어"에 업로드해 지도에 띄운 뒤, 아래 버튼으로 그 위에 암상 경계를 폴리곤으로
-          그려 번호를 매기고 대자율(SI)을 입력하세요. 역산이 각 블록 내부에서는 0이 아니라 입력한 대자율 값을 향해 수렴하도록
+          그려 번호를 매기고 자화율(SI)을 입력하세요. 역산이 각 블록 내부에서는 0이 아니라 입력한 자화율 값을 향해 수렴하도록
           유도되어(참조모델), 정보가 없을 때보다 더 지질학적으로 그럴듯한 결과를 얻을 확률이 높아집니다. 단면 정보가 없으므로
           평면 경계가 깊이 방향으로 그대로 이어진다고 가정합니다(2.5D 근사).
         </div>
@@ -196,7 +196,7 @@ export default function InversionPanel({
                     const v = parseFloat(e.target.value);
                     if (!Number.isNaN(v)) onUpdateGeologyUnit(u.id, { susceptibility_si: v });
                   }}
-                  title="대자율 (SI)"
+                  title="자화율 (SI)"
                 />
                 <button
                   onClick={() => onDeleteGeologyUnit(u.id)}
@@ -263,7 +263,7 @@ export default function InversionPanel({
             checked={params.assumed_noise_nt != null}
             onChange={(e) => setParams((p) => ({ ...p, assumed_noise_nt: e.target.checked ? 2.0 : null }))}
           />
-          정규화 강도 자동 선택 (discrepancy principle - 목표 잔차가 예상 잡음수준에 가깝도록)
+          정규화 강도 자동 선택 — 목표 잔차를 예상 잡음수준에 맞춤 (discrepancy principle)
         </label>
         {params.assumed_noise_nt != null ? (
           <NumberField

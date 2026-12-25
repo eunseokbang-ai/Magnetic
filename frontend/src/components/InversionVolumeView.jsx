@@ -211,7 +211,7 @@ export default function InversionVolumeView({
           {top && (
             <label style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
               <input type="checkbox" checked={showTop} onChange={(e) => setShowTop(e.target.checked)} />
-              상단에 관측 자력이상 지도 표시
+              상단에 관측 자력 이상 지도 표시
             </label>
           )}
           <button
@@ -365,7 +365,7 @@ function BoxFacesView({ data, loading, topLayerIndex, onTopLayerIndexChange, nLa
             />
           </label>
           <button onClick={onSwitchToBlob} style={{ border: "1px solid #a9631f", background: "white", color: "#a9631f", borderRadius: 6, padding: "3px 8px", fontSize: 12, cursor: "pointer" }}>
-            이상대 블롭 뷰로 돌아가기
+            3차원 이상대 뷰로 돌아가기
           </button>
           <button onClick={onClose} style={{ border: "none", background: "none", cursor: "pointer", fontSize: 14 }}>
             ✕ 닫기

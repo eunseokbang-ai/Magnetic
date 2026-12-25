@@ -36,7 +36,7 @@ const LAYER_LABELS = {
   thd: "THD",
   structure: "구조선 인접",
   contact: "접촉면 인접",
-  susceptibility: "천부 감수율",
+  susceptibility: "천부 자화율",
 };
 
 export default function ProspectivityPanel({ ready, params, setParams, onRun, running, result, error, showTargetsOnMap, setShowTargetsOnMap, showOverlay, setShowOverlay }) {
@@ -48,7 +48,7 @@ export default function ProspectivityPanel({ ready, params, setParams, onRun, ru
       <div style={bodyStyle}>
         <div style={{ color: "#8a7a5c" }}>
           이 프로그램이 실제로 계산할 수 있는 레이어(ASA, THD, 구조선/접촉면 인접성, 그리고 3차원 역산을 실행했다면 천부
-          감수율)만을 0~1로 정규화해 가중합산한 점수를 계산합니다. 지질도·방사능 등 이 프로그램이 취득하지 않는 외부 자료
+          자화율)만을 0~1로 정규화해 가중합산한 점수를 계산합니다. 지질도·방사능 등 이 프로그램이 취득하지 않는 외부 자료
           기반 레이어는 포함되어 있지 않습니다 — 아래 탐사목적 프리셋은 각 레이어에 대한 가중치 배분일 뿐, 발표된 광상모델을
           그대로 구현한 것은 아닙니다. 구조선(14-3)과 접촉면(14-5)을 먼저 추출해 두면 해당 레이어가 함께 반영됩니다.
         </div>
@@ -98,7 +98,7 @@ export default function ProspectivityPanel({ ready, params, setParams, onRun, ru
           <input type="number" style={inputStyle} value={params.max_targets} onChange={(e) => update("max_targets", parseInt(e.target.value, 10))} />
         </Field>
         <button style={buttonStyle} disabled={!ready || running} onClick={onRun}>
-          {running ? "분석 중..." : "프로스펙티비티 분석 실행"}
+          {running ? "분석 중..." : "광물 유망도 분석 실행"}
         </button>
         {error && <div style={{ color: "#dc2626" }}>{error}</div>}
         {result && !result.available && <div style={{ color: "#ab9a78" }}>{result.reason}</div>}

@@ -509,7 +509,7 @@ def upward_continuation(grid: np.ndarray, cell_size_m: float, height_m: float) -
     practice) operation, unlike downward continuation which amplifies
     noise and is not offered here."""
     if height_m <= 0:
-        raise ValueError("상방연속 고도(height_m)는 0보다 커야 합니다.")
+        raise ValueError("상향연속 고도(height_m)는 0보다 커야 합니다.")
 
     def filt(kx, ky, k_mag):
         return np.exp(-k_mag * height_m)

@@ -312,12 +312,12 @@ def level_base_segments(
     n_steps = sum(1 for s in segments if s.split_reason == "step")
     if n_steps and mode != "off":
         warnings.append(
-            f"기준국 기록 중간에 불연속 단차가 {n_steps}곳 있어 해당 구간을 공통 레벨로 "
+            f"베이스 기록 중간에 불연속 단차가 {n_steps}곳 있어 해당 구간을 공통 레벨로 "
             f"맞췄습니다 - 일변화는 분당 0.1~2nT로 변하므로 샘플 사이 수십 nT 도약은 실제 "
-            f"자기장이 아니라 기준국 주변 환경이 바뀐 것(이동, 차량 접근 등)입니다."
+            f"자기장이 아니라 베이스 주변 환경이 바뀐 것(이동, 차량 접근 등)입니다."
         )
     elif n_steps:
-        warnings.append(f"기준국 기록 중간에 불연속 단차가 {n_steps}곳 있으나 보정하지 않았습니다(mode=off).")
+        warnings.append(f"베이스 기록 중간에 불연속 단차가 {n_steps}곳 있으나 보정하지 않았습니다(mode=off).")
 
     gap_jumps = [
         (segments[i - 1], segments[i], abs(segments[i].level_nt - segments[i - 1].level_nt))
@@ -327,10 +327,10 @@ def level_base_segments(
     if big and mode != "all":
         worst = max(big, key=lambda g: g[2])
         warnings.append(
-            f"기록이 끊긴 뒤 기준국 레벨이 {worst[2]:.1f}nT 달라졌습니다 "
+            f"기록이 끊긴 뒤 베이스 레벨이 {worst[2]:.1f}nT 달라졌습니다 "
             f"({worst[0].end} → {worst[1].start}). 위치가 고정된 관측소의 날짜 간 변화는 "
-            f"보통 20nT 이내이므로, 이 정도 차이는 기준국을 옮겼을 가능성이 있습니다. "
-            f"옮긴 것이 맞다면 기준국 구간 보정을 '이동함(all)'으로 설정하세요. "
+            f"보통 20nT 이내이므로, 이 정도 차이는 베이스를 옮겼을 가능성이 있습니다. "
+            f"옮긴 것이 맞다면 2번 패널의 '베이스 구간 레벨 보정'을 '베이스를 옮김'으로 설정하세요. "
             f"옮기지 않았다면 이것은 실제 지자기 변화이므로 그대로 두는 것이 맞습니다."
         )
     elif big:

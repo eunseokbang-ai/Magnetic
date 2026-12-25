@@ -285,7 +285,7 @@ def generate_report_markdown(
         lines.append("")
 
     if geology_stats and geology_stats.get("units"):
-        lines.append("## 5-2. 지질 단위별 자력이상 통계")
+        lines.append("## 5-2. 지질 단위별 자력 이상 통계")
         lines.append("")
         rep = geology_stats.get("report") or {}
         lines.append(

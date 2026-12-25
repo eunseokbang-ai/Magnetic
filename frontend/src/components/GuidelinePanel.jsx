@@ -195,7 +195,7 @@ function MultiscaleEdgesSection({ ready, heightsText, setHeightsText, percentile
     <div>
       <div style={subHeaderStyle}>멀티스케일 엣지 검출 (Worming)</div>
       <div style={{ color: "#8a7a5c" }}>
-        여러 상향연속 고도에서 총수평도함수(THDR) 능선을 추출해 지질 경계/구조선을 개략적으로 매핑합니다. 오일러
+        여러 상향연속 고도에서 총수평미분(THDR) 능선을 추출해 지질 경계/구조선을 개략적으로 매핑합니다. 오일러
         디컨볼루션보다 가벼운 빠른 개관용 도구입니다.
       </div>
       <Field label="상향연속 고도 목록 (m, 쉼표로 구분)">

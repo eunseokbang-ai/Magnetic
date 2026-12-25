@@ -1,43 +1,67 @@
+import { useMemo } from "react";
+import { finiteRange, gapThreshold, seriesPath, thinMinMax } from "../lib/seriesPath";
+
 // Plain-SVG time-vs-value chart for the base (diurnal) station log: raw as
 // recorded vs. QC-corrected (installation/pickup transient trimmed,
 // interior spikes despiked - see backend processing/base_qc.py). Lets the
 // user visually confirm the trim/despike behaved sensibly before it's used
 // for diurnal correction. Mirrors LineProfileView's floating-panel layout.
-export default function BaseStationView({ data, onClose }) {
-  if (!data) return null;
-  const { raw_timestamp, raw_mag, corrected_timestamp, corrected_mag, qc_info } = data;
+//
+// A record can be several hundred thousand samples (1 Hz over days). The
+// trace is thinned to the lowest and highest value per pixel column -
+// identical on screen, spikes kept - and built once per record, not on
+// every render; a gap between survey days breaks the line instead of
+// being bridged (lib/seriesPath.js).
+const WIDTH = 900;
+const HEIGHT = 340;
+const PADDING = { left: 70, right: 20, top: 16, bottom: 36 };
+const PLOT_W = WIDTH - PADDING.left - PADDING.right;
+const PLOT_H = HEIGHT - PADDING.top - PADDING.bottom;
+
+function chartOf(data) {
+  const { raw_timestamp, raw_mag, corrected_timestamp, corrected_mag } = data;
   const hasCorrected = Array.isArray(corrected_timestamp) && corrected_timestamp.length > 0;
-
-  const width = 900;
-  const height = 340;
-  const padding = { left: 70, right: 20, top: 16, bottom: 36 };
-  const plotW = width - padding.left - padding.right;
-  const plotH = height - padding.top - padding.bottom;
-
   const t0 = new Date(raw_timestamp[0]).getTime();
-  const rawSeconds = raw_timestamp.map((t) => (new Date(t).getTime() - t0) / 1000);
-  const correctedSeconds = hasCorrected ? corrected_timestamp.map((t) => (new Date(t).getTime() - t0) / 1000) : [];
+  const seconds = (stamps) => stamps.map((t) => (new Date(t).getTime() - t0) / 1000);
+  const rawSeconds = seconds(raw_timestamp);
+  const correctedSeconds = hasCorrected ? seconds(corrected_timestamp) : [];
 
-  const xMax = Math.max(...rawSeconds, 1);
-  const allValues = hasCorrected ? [...raw_mag, ...corrected_mag] : raw_mag;
-  const finiteValues = allValues.filter((v) => v != null && Number.isFinite(v));
-  const yMinRaw = finiteValues.length ? Math.min(...finiteValues) : 0;
-  const yMaxRaw = finiteValues.length ? Math.max(...finiteValues) : 1;
+  const xMax = Math.max(rawSeconds.length ? rawSeconds[rawSeconds.length - 1] : 0, 1);
+  const [yMinRaw, yMaxRaw] = finiteRange(raw_mag, hasCorrected ? corrected_mag : null);
   const yPad = (yMaxRaw - yMinRaw) * 0.08 || 1;
   const y0 = yMinRaw - yPad;
   const y1 = yMaxRaw + yPad;
+  const xScale = (s) => PADDING.left + (s / xMax) * PLOT_W;
+  const yScale = (v) => PADDING.top + (1 - (v - y0) / (y1 - y0)) * PLOT_H;
 
-  const xScale = (s) => padding.left + (s / xMax) * plotW;
-  const yScale = (v) => padding.top + (1 - (v - y0) / (y1 - y0)) * plotH;
+  // a break only where the record itself has one: not between two points
+  // the thinning left a bucket apart
+  const trace = (xs, ys) => {
+    const thin = thinMinMax(xs, ys, PLOT_W);
+    const breakAbove = Math.max(gapThreshold(xs), (2.5 * xMax) / PLOT_W);
+    return seriesPath(thin.xs, thin.ys, xScale, yScale, breakAbove);
+  };
+  return {
+    hasCorrected, xMax, y0, y1, yMinRaw, yMaxRaw, yScale,
+    rawPathD: trace(rawSeconds, raw_mag),
+    correctedPathD: hasCorrected ? trace(correctedSeconds, corrected_mag) : "",
+  };
+}
 
-  const rawPathD = rawSeconds.map((s, i) => `${i === 0 ? "M" : "L"} ${xScale(s).toFixed(1)} ${yScale(raw_mag[i]).toFixed(1)}`).join(" ");
-  const correctedPathD = hasCorrected
-    ? correctedSeconds.map((s, i) => `${i === 0 ? "M" : "L"} ${xScale(s).toFixed(1)} ${yScale(corrected_mag[i]).toFixed(1)}`).join(" ")
-    : "";
+export default function BaseStationView({ data, onClose }) {
+  const chart = useMemo(() => (data ? chartOf(data) : null), [data]);
+  if (!data) return null;
+  const { raw_mag, corrected_mag, qc_info } = data;
+  const { hasCorrected, xMax, y0, y1, yMinRaw, yMaxRaw, yScale, rawPathD, correctedPathD } = chart;
+  const width = WIDTH;
+  const height = HEIGHT;
+  const padding = PADDING;
 
   const fmtSeconds = (s) => {
     if (s < 120) return `${s.toFixed(0)}s`;
-    return `${(s / 60).toFixed(1)}min`;
+    if (s < 2 * 3600) return `${(s / 60).toFixed(1)}min`;
+    if (s < 48 * 3600) return `${(s / 3600).toFixed(1)}h`;
+    return `${(s / 86400).toFixed(1)}일`;
   };
 
   return (
@@ -88,7 +112,7 @@ export default function BaseStationView({ data, onClose }) {
         </svg>
         <div style={{ fontSize: 12, color: "#8a7a5c", marginTop: 8, display: "flex", gap: 20, flexWrap: "wrap" }}>
           <span>
-            원본 nT: {yMinRaw.toFixed(1)} ~ {yMaxRaw.toFixed(1)} ({raw_mag.length}포인트)
+            원본 nT: {yMinRaw.toFixed(1)} ~ {yMaxRaw.toFixed(1)} ({raw_mag.length.toLocaleString()}포인트)
           </span>
           {hasCorrected && <span>보정 후: {corrected_mag.length}포인트</span>}
         </div>

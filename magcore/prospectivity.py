@@ -49,7 +49,7 @@ _LAYER_LABELS = {
     "thd": "THD (총수평미분)",
     "structure": "구조선(리니어먼트) 인접성",
     "contact": "자성 접촉면 인접성",
-    "susceptibility": "천부 감수율(3차원 역산)",
+    "susceptibility": "천부 자화율(3차원 역산)",
 }
 
 PURPOSE_PRESETS: dict[str, dict[str, float] | None] = {

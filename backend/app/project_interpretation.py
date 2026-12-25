@@ -439,7 +439,7 @@ class InterpretationMixin:
         0-1 score grid isn't a value the generic get_grid_overlay/
         get_transform_overlay cache keys already cover."""
         if self.prospectivity_score_grid is None:
-            raise ProjectError("프로스펙티비티 분석을 먼저 실행하세요.")
+            raise ProjectError("광물 유망도 분석을 먼저 실행하세요.")
         overlay = grid_to_png_overlay(
             self.prospectivity_score_grid,
             self.prospectivity_score_easting,

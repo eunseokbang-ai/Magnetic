@@ -1,6 +1,32 @@
 import { useState } from "react";
 import { useApp } from "../../AppContext";
+import { DEFAULT_PARAMS } from "../../appDefaults";
 import { FILTER_METHOD_INFO, Field, KOREA_PROJECTION_INFO, bodyStyle, buttonStyle, inputStyle, sectionStyle, summaryStyle } from "./shared";
+
+// The settings most surveys never touch are folded into groups, so the
+// run button is a screen away instead of three. A group says in its title
+// how many of its values differ from the defaults: a setting changed and
+// then folded away must not be invisible.
+const D0 = DEFAULT_PARAMS;
+const DESPIKE_KEYS = ["window_size", "threshold_k", "adaptive", "adaptive_gradient_threshold"];
+const LINE_KEYS = ["heading_tolerance_deg", "min_speed_mps", "min_line_length_m", "turn_buffer_m", "remove_transit", "direction_method"];
+const TOP_KEYS = ["gps_mag_lag_seconds", "korea_projection", "utm_epsg_override"];
+const DIURNAL_KEYS = ["time_offset_seconds", "reference"];
+const HEADING_KEYS = ["method", "quiet_percentile", "neighborhood_radius_factor"];
+const STATLEVEL_KEYS = ["trend_window_lines", "order", "max_shift_nt"];
+const changed = (current, defaults, keys) => keys.filter((k) => (current?.[k] ?? null) !== (defaults?.[k] ?? null)).length;
+
+function Advanced({ title, changed: nChanged, testId, children }) {
+  return (
+    <details data-testid={testId} style={{ border: "1px solid #eee4cc", borderRadius: 6, background: "#fdfbf5" }}>
+      <summary style={{ padding: "5px 8px", cursor: "pointer", color: "#6b5c42" }}>
+        {title}{" "}
+        <span style={{ color: nChanged > 0 ? "#a9631f" : "#ab9a78" }}>{nChanged > 0 ? `— 기본값에서 바꾼 값 ${nChanged}개` : "— 기본값"}</span>
+      </summary>
+      <div style={{ padding: "4px 8px 8px 8px", display: "flex", flexDirection: "column", gap: 8 }}>{children}</div>
+    </details>
+  );
+}
 
 // Workflow steps 3 to 5: filtering, line detection and the corrections, with
 // every processing option and the button that runs the pipeline.
@@ -126,22 +152,12 @@ export default function ProcessingSection() {
           </>
         )}
 
-        <Field label="GPS-자력계 시간 오프셋 (초) — 자력계 내부 지연으로 위치가 실제와 어긋날 때 보정. 0=보정 없음">
-          <input
-            type="number"
-            step="0.1"
-            style={inputStyle}
-            value={processParams.gps_mag_lag_seconds}
-            onChange={(e) => setProcessParams((p) => ({ ...p, gps_mag_lag_seconds: parseFloat(e.target.value) }))}
-          />
-        </Field>
-
         <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <input type="checkbox" checked={dsp.enabled} onChange={(e) => updateDespike("enabled", e.target.checked)} />
           <span>스파이크(이상치) 제거 사용 — 필터 전에 울타리·차량 등 순간 잡음을 이동중앙값으로 대체</span>
         </label>
         {dsp.enabled && (
-          <>
+          <Advanced title="스파이크 제거 세부 설정" changed={changed(dsp, D0.despike_params, DESPIKE_KEYS)} testId="adv-despike">
             <Field label="이동창 크기 (샘플 수, 홀수) — 클수록 넓은 구간의 중앙값과 비교">
               <input type="number" step="2" min="3" style={inputStyle} value={dsp.window_size} onChange={(e) => updateDespike("window_size", parseInt(e.target.value, 10))} />
             </Field>
@@ -164,7 +180,7 @@ export default function ProcessingSection() {
                 />
               </Field>
             )}
-          </>
+          </Advanced>
         )}
 
         <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -188,102 +204,116 @@ export default function ProcessingSection() {
           </Field>
         )}
 
-        <Field label="측선 방향 허용오차 (deg)">
-          <input type="number" style={inputStyle} value={lp.heading_tolerance_deg} onChange={(e) => updateLine("heading_tolerance_deg", parseFloat(e.target.value))} />
-        </Field>
-        <Field label="최소 측선 속도 (m/s) — 이보다 느리면 이착륙/정지로 간주">
-          <input type="number" step="0.1" style={inputStyle} value={lp.min_speed_mps} onChange={(e) => updateLine("min_speed_mps", parseFloat(e.target.value))} />
-        </Field>
-        <Field label="최소 측선 길이 (m)">
-          <input type="number" style={inputStyle} value={lp.min_line_length_m} onChange={(e) => updateLine("min_line_length_m", parseFloat(e.target.value))} />
-        </Field>
-        <Field label="터닝 여분 구간 (m) — 측선 양끝에서 추가로 자를 거리">
-          <input type="number" style={inputStyle} value={lp.turn_buffer_m} onChange={(e) => updateLine("turn_buffer_m", parseFloat(e.target.value))} />
-        </Field>
-        <label style={{ display: "flex", alignItems: "flex-start", gap: 6, fontSize: 12, margin: "6px 0" }}>
-          <input type="checkbox" checked={lp.remove_transit !== false} onChange={(e) => updateLine("remove_transit", e.target.checked)} style={{ marginTop: 2 }} />
-          <span title="이륙 후 첫 측선 시작점까지, 마지막 측선에서 착륙 지점까지 날아가는 구간은 방향이 측선과 비슷하면 측선으로 잡힙니다. 비행마다 양 끝에서 안쪽으로 보면서, 그 비행의 측선 순항 속도보다 10% 이상 빠르거나 측선 방향에서 5° 넘게 벗어난 구간을 제외합니다. 측선 사이에 낀 구간은 제외하지 않고 '확인 필요'로만 알립니다. 제외된 구간은 지도에 회색으로 남고, 클릭해서 다시 포함할 수 있습니다.">
-            이착륙 지점↔측선 사이 이동 구간 자동 제외 ⓘ
-          </span>
-        </label>
-        <Field label="주 측선 방향 검출 방식">
-          <select style={inputStyle} value={lp.direction_method || "heading_histogram"} onChange={(e) => updateLine("direction_method", e.target.value)}>
-            <option value="heading_histogram">진행방향 히스토그램 (기본값) — 순간 비행 방향 최빈값</option>
-            <option value="pca">PCA 자동 방향 검출 — 측점 분포의 주축(길게 늘어진 방향) 기준</option>
-          </select>
-        </Field>
+        <Advanced title="측선 판별 세부 설정 (방향 · 속도 · 길이 · 이동 구간)" changed={changed(lp, D0.line_params, LINE_KEYS)} testId="adv-lines">
+          <Field label="측선 방향 허용오차 (deg)">
+            <input type="number" style={inputStyle} value={lp.heading_tolerance_deg} onChange={(e) => updateLine("heading_tolerance_deg", parseFloat(e.target.value))} />
+          </Field>
+          <Field label="최소 측선 속도 (m/s) — 이보다 느리면 이착륙/정지로 간주">
+            <input type="number" step="0.1" style={inputStyle} value={lp.min_speed_mps} onChange={(e) => updateLine("min_speed_mps", parseFloat(e.target.value))} />
+          </Field>
+          <Field label="최소 측선 길이 (m)">
+            <input type="number" style={inputStyle} value={lp.min_line_length_m} onChange={(e) => updateLine("min_line_length_m", parseFloat(e.target.value))} />
+          </Field>
+          <Field label="터닝 여분 구간 (m) — 측선 양끝에서 추가로 자를 거리">
+            <input type="number" style={inputStyle} value={lp.turn_buffer_m} onChange={(e) => updateLine("turn_buffer_m", parseFloat(e.target.value))} />
+          </Field>
+          <label style={{ display: "flex", alignItems: "flex-start", gap: 6, fontSize: 12, margin: "6px 0" }}>
+            <input type="checkbox" checked={lp.remove_transit !== false} onChange={(e) => updateLine("remove_transit", e.target.checked)} style={{ marginTop: 2 }} />
+            <span title="이륙 후 첫 측선 시작점까지, 마지막 측선에서 착륙 지점까지 날아가는 구간은 방향이 측선과 비슷하면 측선으로 잡힙니다. 비행마다 양 끝에서 안쪽으로 보면서, 그 비행의 측선 순항 속도보다 10% 이상 빠르거나 측선 방향에서 5° 넘게 벗어난 구간을 제외합니다. 측선 사이에 낀 구간은 제외하지 않고 '확인 필요'로만 알립니다. 제외된 구간은 지도에 회색으로 남고, 클릭해서 다시 포함할 수 있습니다.">
+              이착륙 지점↔측선 사이 이동 구간 자동 제외 ⓘ
+            </span>
+          </label>
+          <Field label="주 측선 방향 검출 방식">
+            <select style={inputStyle} value={lp.direction_method || "heading_histogram"} onChange={(e) => updateLine("direction_method", e.target.value)}>
+              <option value="heading_histogram">진행방향 히스토그램 (기본값) — 순간 비행 방향 최빈값</option>
+              <option value="pca">PCA 자동 방향 검출 — 측점 분포의 주축(길게 늘어진 방향) 기준</option>
+            </select>
+          </Field>
+        </Advanced>
 
-        <Field label="좌표계 (Korea Projection) — 국내 조사 시 표준 좌표계 선택, 비워두면 UTM 자동 감지">
-          <select
-            style={inputStyle}
-            value={processParams.korea_projection ?? ""}
-            onChange={(e) => setProcessParams((p) => ({ ...p, korea_projection: e.target.value === "" ? null : e.target.value }))}
-            title={KOREA_PROJECTION_INFO[processParams.korea_projection ?? ""]}
-          >
-            <option value="">자동 (UTM 자동 감지)</option>
-            <option value="korea_utm">KoreaUTM (EPSG:5179)</option>
-            <option value="korea2010">Korea2010 (EPSG:5185~5188)</option>
-            <option value="utm">UTM (국내 51N/52N)</option>
-          </select>
-        </Field>
-        <div style={{ color: "#ab9a78" }}>{KOREA_PROJECTION_INFO[processParams.korea_projection ?? ""]}</div>
+        <Advanced title="좌표계 · 시계 맞춤 (GPS 지연 · 베이스 시간 · 일변화 기준)" changed={changed(processParams, D0, TOP_KEYS) + changed(dp, D0.diurnal_params, DIURNAL_KEYS)} testId="adv-coords">
+          <Field label="GPS-자력계 시간 오프셋 (초) — 자력계 내부 지연으로 위치가 실제와 어긋날 때 보정. 0=보정 없음">
+            <input
+              type="number"
+              step="0.1"
+              style={inputStyle}
+              value={processParams.gps_mag_lag_seconds}
+              onChange={(e) => setProcessParams((p) => ({ ...p, gps_mag_lag_seconds: parseFloat(e.target.value) }))}
+            />
+          </Field>
 
-        <Field label="좌표계 수동 지정 (EPSG 코드) — 지정 시 위 Korea Projection 선택보다 우선 적용. 예: UTM 48N = 32648">
-          <input
-            type="number"
-            style={inputStyle}
-            placeholder="자동 감지"
-            value={processParams.utm_epsg_override ?? ""}
-            onChange={(e) => setProcessParams((p) => ({ ...p, utm_epsg_override: e.target.value === "" ? null : parseInt(e.target.value, 10) }))}
-          />
-        </Field>
+          <Field label="좌표계 (Korea Projection) — 국내 조사 시 표준 좌표계 선택, 비워두면 UTM 자동 감지">
+            <select
+              style={inputStyle}
+              value={processParams.korea_projection ?? ""}
+              onChange={(e) => setProcessParams((p) => ({ ...p, korea_projection: e.target.value === "" ? null : e.target.value }))}
+              title={KOREA_PROJECTION_INFO[processParams.korea_projection ?? ""]}
+            >
+              <option value="">자동 (UTM 자동 감지)</option>
+              <option value="korea_utm">KoreaUTM (EPSG:5179)</option>
+              <option value="korea2010">Korea2010 (EPSG:5185~5188)</option>
+              <option value="utm">UTM (국내 51N/52N)</option>
+            </select>
+          </Field>
+          <div style={{ color: "#ab9a78" }}>{KOREA_PROJECTION_INFO[processParams.korea_projection ?? ""]}</div>
 
-        <Field label="베이스 시간 오프셋 — 베이스 로거 시계가 GPS와 안맞을 때 보정 (기본값 0시간 0분 0초)">
-          {(() => {
-            const total = dp.time_offset_seconds || 0;
-            const sign = total < 0 ? -1 : 1;
-            const absTotal = Math.abs(total);
-            const h = Math.trunc(absTotal / 3600);
-            const m = Math.trunc((absTotal - h * 3600) / 60);
-            const s = Math.round(absTotal - h * 3600 - m * 60);
-            const setPart = (part, value) => {
-              const v = value === "" || Number.isNaN(value) ? 0 : Math.abs(value);
-              const next = { h, m, s, [part]: v };
-              updateDiurnal("time_offset_seconds", sign * (next.h * 3600 + next.m * 60 + next.s));
-            };
-            return (
-              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                <button
-                  type="button"
-                  title="부호 전환 (베이스 시계가 GPS보다 빠르면 +, 느리면 -)"
-                  style={{ width: 28, padding: "3px 0", fontSize: 12, borderRadius: 4, border: "1px solid #ddd0b2", background: "white", cursor: "pointer" }}
-                  onClick={() => updateDiurnal("time_offset_seconds", -total)}
-                >
-                  {sign < 0 ? "−" : "+"}
-                </button>
-                <input type="number" min="0" style={{ ...inputStyle, width: 60 }} value={h} title="시" onChange={(e) => setPart("h", parseInt(e.target.value, 10))} />
-                <span>시</span>
-                <input type="number" min="0" style={{ ...inputStyle, width: 60 }} value={m} title="분" onChange={(e) => setPart("m", parseInt(e.target.value, 10))} />
-                <span>분</span>
-                <input type="number" min="0" style={{ ...inputStyle, width: 60 }} value={s} title="초" onChange={(e) => setPart("s", parseInt(e.target.value, 10))} />
-                <span>초</span>
-              </div>
-            );
-          })()}
-        </Field>
-        <Field label="일변화 기준값">
-          <select style={inputStyle} value={dp.reference} onChange={(e) => updateDiurnal("reference", e.target.value)}>
-            <option value="mean">비행시간 동안 베이스 평균</option>
-            <option value="first">베이스 첫 값</option>
-          </select>
-        </Field>
+          <Field label="좌표계 수동 지정 (EPSG 코드) — 지정 시 위 Korea Projection 선택보다 우선 적용. 예: UTM 48N = 32648">
+            <input
+              type="number"
+              style={inputStyle}
+              placeholder="자동 감지"
+              value={processParams.utm_epsg_override ?? ""}
+              onChange={(e) => setProcessParams((p) => ({ ...p, utm_epsg_override: e.target.value === "" ? null : parseInt(e.target.value, 10) }))}
+            />
+          </Field>
+
+          <Field label="베이스 시간 오프셋 — 베이스 로거 시계가 GPS와 안맞을 때 보정 (기본값 0시간 0분 0초)">
+            {(() => {
+              const total = dp.time_offset_seconds || 0;
+              const sign = total < 0 ? -1 : 1;
+              const absTotal = Math.abs(total);
+              const h = Math.trunc(absTotal / 3600);
+              const m = Math.trunc((absTotal - h * 3600) / 60);
+              const s = Math.round(absTotal - h * 3600 - m * 60);
+              const setPart = (part, value) => {
+                const v = value === "" || Number.isNaN(value) ? 0 : Math.abs(value);
+                const next = { h, m, s, [part]: v };
+                updateDiurnal("time_offset_seconds", sign * (next.h * 3600 + next.m * 60 + next.s));
+              };
+              return (
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <button
+                    type="button"
+                    title="부호 전환 (베이스 시계가 GPS보다 빠르면 +, 느리면 -)"
+                    style={{ width: 28, padding: "3px 0", fontSize: 12, borderRadius: 4, border: "1px solid #ddd0b2", background: "white", cursor: "pointer" }}
+                    onClick={() => updateDiurnal("time_offset_seconds", -total)}
+                  >
+                    {sign < 0 ? "−" : "+"}
+                  </button>
+                  <input type="number" min="0" style={{ ...inputStyle, width: 60 }} value={h} title="시" onChange={(e) => setPart("h", parseInt(e.target.value, 10))} />
+                  <span>시</span>
+                  <input type="number" min="0" style={{ ...inputStyle, width: 60 }} value={m} title="분" onChange={(e) => setPart("m", parseInt(e.target.value, 10))} />
+                  <span>분</span>
+                  <input type="number" min="0" style={{ ...inputStyle, width: 60 }} value={s} title="초" onChange={(e) => setPart("s", parseInt(e.target.value, 10))} />
+                  <span>초</span>
+                </div>
+              );
+            })()}
+          </Field>
+          <Field label="일변화 기준값">
+            <select style={inputStyle} value={dp.reference} onChange={(e) => updateDiurnal("reference", e.target.value)}>
+              <option value="mean">비행시간 동안 베이스 평균</option>
+              <option value="first">베이스 첫 값</option>
+            </select>
+          </Field>
+        </Advanced>
 
         <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <input type="checkbox" checked={hc.enabled} onChange={(e) => updateHeading("enabled", e.target.checked)} />
           <span>헤딩(비행방향) 보정 사용 — 캘리브레이션 비행 없이 반대방향 측선의 조용한 구간으로 추정</span>
         </label>
         {hc.enabled && (
-          <>
+          <Advanced title="헤딩 보정 세부 설정" changed={changed(hc, D0.heading_correction, HEADING_KEYS)} testId="adv-heading">
             <Field
               label={
                 <span title="국소 평면 방식은 측선 2개 간격 정도의 구역마다 '평면(지질 경사) + 방향별 단차'를 동시에 맞춰, 측선 사이의 실제 지질 변화가 헤딩 오차로 잘못 잡히는 것을 막습니다. 모델이 잘 맞는(=넓고 값이 일정한) 구역만 골라 쓰므로, 조용한 구역을 눈으로 고를 필요가 없습니다. 최근접 점쌍은 기존 방식으로, 측선 간격만큼 떨어진 두 점을 직접 빼기 때문에 지질 경사가 그대로 섞여 들어갑니다.">
@@ -323,7 +353,7 @@ export default function ProcessingSection() {
                 />
               </Field>
             )}
-          </>
+          </Advanced>
         )}
 
         <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -333,7 +363,7 @@ export default function ProcessingSection() {
           </span>
         </label>
         {sl.enabled && (
-          <>
+          <Advanced title="통계적 레벨링 세부 설정" changed={changed(sl, D0.statistical_leveling, STATLEVEL_KEYS)} testId="adv-statlevel">
             <Field
               label={
                 <span title="측선 몇 개 범위로 추세(지질)를 맞출지 정합니다. '클수록 안전' 같은 방향성이 없고 적정값이 따로 있습니다. 너무 좁으면 추세가 오차 자체를 따라가 보정이 거의 안 되고, 너무 넓으면 추세가 지질 변화를 못 따라가 그 맞춤 오차를 레벨 오차인 양 빼버립니다(오차가 전혀 없는 자료에서도 수십 nT를 만들어냄). 기본값 9는 적정 구간에서 약간 보수적인 쪽입니다. 너무 넓게 잡으면 프로그램이 스스로 감지해 경고합니다.">
@@ -371,7 +401,7 @@ export default function ProcessingSection() {
                 }
               />
             </Field>
-          </>
+          </Advanced>
         )}
 
         <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -408,6 +438,14 @@ export default function ProcessingSection() {
               </select>
             </Field>
           </>
+        )}
+
+        {processParams.notch_filter?.frequencies_hz?.length > 0 && (
+          // added in the guideline panel on the other side of the screen,
+          // and applied by this button: say so here
+          <div data-testid="notch-note" style={{ padding: "5px 8px", fontSize: 11, color: "#4a3d28", background: "#f7f2e6", border: "1px solid #e6dac0", borderRadius: 6 }}>
+            노치 필터 적용 예정: {processParams.notch_filter.frequencies_hz.map((f) => `${f} Hz`).join(", ")} — 오른쪽 패널 "15. 가이드라인 진단 도구"에서 넣고 뺍니다.
+          </div>
         )}
 
         <button
@@ -499,7 +537,7 @@ export default function ProcessingSection() {
             )}
             {processSummary.noise_qc?.available && (
               <>
-                노이즈 QC (정규화 4th/8th difference): 전체 RMS {processSummary.noise_qc.overall_rms_4th_diff_nt?.toFixed(3)} /{" "}
+                노이즈 QC (정규화 4차 · 8차 차분): 전체 RMS {processSummary.noise_qc.overall_rms_4th_diff_nt?.toFixed(3)} /{" "}
                 {processSummary.noise_qc.overall_rms_8th_diff_nt?.toFixed(3)} nT
                 {processSummary.noise_qc.n_lines_flagged > 0 && (
                   <span style={{ color: "#b45309" }}> — 이상 측선 {processSummary.noise_qc.n_lines_flagged}개 감지됨</span>
@@ -569,7 +607,7 @@ export default function ProcessingSection() {
             {processSummary.striping?.available && (
               <div
                 style={{ marginTop: 2 }}
-                title="측선이 좌우 이웃과 얼마나 어긋나 있는지를 nT로 잰 값입니다(줄무늬의 절대 크기). 괄호 안은 그 값을 이 탐사 자체의 자기이상 범위로 나눈 비율로, 서로 다른 탐사·시스템·기체를 비교할 때는 이 비율을 보세요 - 같은 2nT라도 자성이 강한 지역에서는 안 보이고 조용한 지역에서는 지배적입니다. 보정 전 값이라 설정을 바꿔가며 비교할 수 있습니다."
+                title="측선이 좌우 이웃과 얼마나 어긋나 있는지를 nT로 잰 값입니다(줄무늬의 절대 크기). 괄호 안은 그 값을 이 탐사 자체의 자력 이상 범위로 나눈 비율로, 서로 다른 탐사·시스템·기체를 비교할 때는 이 비율을 보세요 - 같은 2nT라도 자성이 강한 지역에서는 안 보이고 조용한 지역에서는 지배적입니다. 보정 전 값이라 설정을 바꿔가며 비교할 수 있습니다."
               >
                 줄무늬 세기(보정 전): 측선간 어긋남 {processSummary.striping.line_level_jitter_nt?.toFixed(2)} nT
                 {processSummary.striping.stripe_ratio_pct != null && (

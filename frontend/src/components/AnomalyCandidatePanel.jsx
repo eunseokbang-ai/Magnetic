@@ -33,9 +33,9 @@ const warnStyle = { color: "#b45309", fontSize: 11 };
 
 const FIELD_LABELS = {
   as: "해석신호 (AS) — 권장",
-  rtp: "극자기화 변환 (RTP)",
+  rtp: "극자화 변환 (RTP)",
   residual: "잔여이상 (광역추세 제거)",
-  anomaly: "자기이상 (원본)",
+  anomaly: "자력 이상 (원본)",
 };
 
 function Field({ label, children }) {
@@ -236,7 +236,7 @@ export default function AnomalyCandidatePanel({
           </select>
         </Field>
         <div style={{ color: "#8a7a5c", fontSize: 11, marginTop: -4 }}>
-          기본값이 해석신호인 이유: 자기이상 원본에서는 하나의 구조물이 (+)첨두와 그 북쪽 (−)로브 두 개로 나타나 한 물체가 후보
+          기본값이 해석신호인 이유: 자력 이상 원본에서는 하나의 구조물이 (+)첨두와 그 북쪽 (−)로브 두 개로 나타나 한 물체가 후보
           두 자리를 차지하고, 두 지점 모두 물체 바로 위가 아닙니다. 해석신호는 자화 방향과 무관해 물체마다 첨두가 하나이고 위치도
           가장 정확합니다 (실측 위치오차 AS 1.0 m / 원본 2.0 m / RTP 4.1 m).
         </div>
