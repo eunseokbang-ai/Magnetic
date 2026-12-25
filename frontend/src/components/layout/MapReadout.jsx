@@ -10,8 +10,9 @@ import { SensorPairBox } from "./shared";
 // A region of App's screen; it reads App's state with useApp().
 export function ResultReadout() {
   const {
-    cmapName, handleJumpToExtremum, hoverPoint, legendLabel, legendRange, legendStats, legendUnit,
-    manualRange, overlay, processSummary, setCmapName, setManualRange, shownResult, valueField,
+    handleApplyManualRange, handleCmapChange, handleJumpToExtremum, hoverPoint, legendCmap, legendLabel,
+    legendRange, legendStats, legendUnit, manualRange, manualRangePending, overlay, processSummary,
+    setManualRange, shownResult, transformLoading, valueField,
   } = useApp();
 
   // The warnings, and what the grid was made from when that is not the
@@ -50,10 +51,13 @@ export function ResultReadout() {
           vmax={legendRange.vmax}
           ticks={overlay?.legend_ticks}
           stretch={overlay?.stretch}
-          cmapName={cmapName}
-          onCmapChange={setCmapName}
+          cmapName={legendCmap}
+          onCmapChange={handleCmapChange}
           manualRange={manualRange}
           onManualRangeChange={setManualRange}
+          manualRangePending={manualRangePending}
+          onApplyManualRange={handleApplyManualRange}
+          busy={transformLoading}
           stats={legendStats}
           hoverPoint={hoverPoint}
           extrema={overlay?.extrema}

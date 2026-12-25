@@ -201,3 +201,62 @@ def test_a_report_needs_processed_data():
     pid = client.post("/api/projects").json()["project_id"]
     r = client.get(f"/api/projects/{pid}/report/docx")
     assert r.status_code == 400 and "자료 처리를 먼저" in r.json()["detail"]
+
+
+def test_report_maps_are_made_with_the_grid_last_shown_on_the_map(monkeypatch):
+    """The report used to grid at its own cell size with default options and
+    compute AS and 1VD straight from that grid, so its maps could differ
+    from the ones looked at. It now takes the settings of the grid last put
+    on the map and goes through the screen's own code."""
+    import app.project_report as project_report
+    from app.models import TransformRequest
+
+    client = TestClient(app)
+    pid = client.post("/api/projects").json()["project_id"]
+    with open(DRONE_CSV, "rb") as f:
+        client.post(f"/api/projects/{pid}/upload/drone", files=[("files", ("d.csv", f.read(), "text/csv"))])
+    with open(BASE_CSV, "rb") as f:
+        client.post(f"/api/projects/{pid}/upload/base", files=[("files", ("b.csv", f.read(), "text/csv"))])
+    assert client.post(f"/api/projects/{pid}/process", json={}).status_code == 200
+    p = store.get(pid)
+
+    # nothing gridded on the map yet: the report's own cell size, the request defaults, and it says so
+    settings, from_screen = p._report_grid_settings()
+    assert not from_screen and settings["cell_size_m"] == p._report_cell_size() and settings["regional_removal"] == "none"
+    assert any(word in p._report_conditions(settings, from_screen) for word in ("만든 적이 없어", "no grid was made"))
+
+    # a derived grid on the map, with a background removed and the across-line smoothing off
+    shown = {"transform": "as", "value": "anomaly", "cell_size_m": 4.0, "regional_removal": "plane", "derivative_presmooth": False}
+    assert client.post(f"/api/projects/{pid}/transform", json=shown).status_code == 200
+    settings, from_screen = p._report_grid_settings()
+    assert from_screen and settings["cell_size_m"] == 4.0 and settings["regional_removal"] == "plane" and settings["derivative_presmooth"] is False
+
+    # "그리드 생성" afterwards changes the grid settings and leaves the derivative options
+    assert client.post(f"/api/projects/{pid}/grid", json={"value": "anomaly", "cell_size_m": 5.0, "regional_removal": "plane"}).status_code == 200
+    settings, from_screen = p._report_grid_settings()
+    assert settings["cell_size_m"] == 5.0 and settings["derivative_presmooth"] is False
+
+    drawn = {}
+
+    def record(values, easting, northing, title, unit, **kwargs):
+        drawn[unit, kwargs.get("cmap")] = np.array(values)
+        return grid_figure(values, easting, northing, title, unit, **kwargs)
+
+    monkeypatch.setattr(project_report, "grid_figure", record)
+    figures = {f["key"]: f for f in p.report_figures()}
+    # the AS in the report is the AS the screen exports with those settings
+    expected, _grid = p._export_values(TransformRequest(transform="as", value="anomaly", **settings), True)
+    np.testing.assert_array_equal(drawn["nT/m", "magma"], expected)
+    assert "5 m" in figures["as"]["caption"] and any(w in figures["as"]["caption"] for w in ("광역 배경 제거", "regional removed"))
+    assert not any(w in figures["as"]["caption"] for w in ("측선직각 평활", "across-line"))
+    assert any(w in figures["anomaly"]["title"] for w in ("광역 배경 제거", "regional removed"))
+
+    # saved with the project and back with it
+    bundle = client.get(f"/api/projects/{pid}/save").content
+    other = client.post("/api/projects").json()["project_id"]
+    assert client.post(f"/api/projects/{other}/load", files={"file": ("p.magproj", bundle, "application/octet-stream")}).status_code == 200
+    assert store.get(other)._report_grid_settings() == (settings, True)
+    # new flights: the grid that was on the map is gone, and so are its settings
+    with open(DRONE_CSV, "rb") as f:
+        client.post(f"/api/projects/{other}/upload/drone", files=[("files", ("d.csv", f.read(), "text/csv"))])
+    assert store.get(other).screen_grid_settings == {}

@@ -17,7 +17,7 @@ export default function MapArea() {
   const {
     asDepthResult, baseTimeseries, boundaryMode, boundaryPolygon, boxFacesData, boxFacesLoading,
     boxTopLayerIndex, candidateResult, candidateShow, cmapName, confidenceOverlay, contactResult, drawMode,
-    editablePoints, eulerResult, flyToTarget, geologyDrawMode, geologyOpacity, geologyStatsResult,
+    editablePoints, eulerResult, flyToTarget, geologyDrawMode, geologyOpacity, geologyStatsResult, geologyUnits,
     gridOpacity, handleAddVolumeSlice, handleApplySmoothing, handleBoundaryDrawn, handleInspectClick,
     handleLoadBoxFaces, handleMapBoundsChange, handleMapShapeDrawn, handleMeasureShapeDrawn,
     handleRemoveVolumeSlice, handleUpdateVolumeSlice, inspectMode, inspectPoints, inversionSummary,
@@ -105,6 +105,7 @@ export default function MapArea() {
         analyticSignalDepthPoints={showAsDepth ? asDepthResult?.points : null}
         contacts={showContacts ? contactResult?.contacts : null}
         geologyUnits={showGeologyUnits ? geologyStatsResult?.geojson : null}
+        inversionBlocks={geologyUnits}
         prospectivityTargets={showProspectivityTargets ? prospectivityResult?.targets : null}
         prospectivityOverlay={showProspectivityOverlay ? prospectivityOverlay : null}
         onBoundsChange={handleMapBoundsChange}

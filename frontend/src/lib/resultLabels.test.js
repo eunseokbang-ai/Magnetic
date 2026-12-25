@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { RESULT_INFO, formatValue, legendTitle, resultInfo, resultName, shownResultKind, statDigits, valueDigits } from "./resultLabels";
+import {
+  RESULT_INFO, formatValue, legendTitle, pointsShareOverlayScale, resultInfo, resultName, shownResultKind, statDigits, valueDigits,
+} from "./resultLabels";
 
 describe("what a result is called and measured in", () => {
   it("gives the derivatives, the angles and susceptibility their own unit", () => {
@@ -25,7 +27,7 @@ describe("what a result is called and measured in", () => {
 
   it("names the plain grid and the derived ones for buttons, not by their key", () => {
     expect(resultName("none")).toBe("그리드");
-    expect(resultName("upward_continuation")).toBe("상방연속");
+    expect(resultName("upward_continuation")).toBe("상향연속");
     expect(resultName("inversion_slice")).toBe("역산 단면");
   });
 });
@@ -43,6 +45,17 @@ describe("shownResultKind", () => {
   it("goes back to the base value when the image is gone, whatever was shown last", () => {
     // the map shows the survey points then: a legend still saying AS would name them wrongly
     expect(shownResultKind({ overlay: null, activeTransform: "as", valueField: "tmi" })).toBe("tmi");
+  });
+});
+
+describe("pointsShareOverlayScale", () => {
+  it("lets the points take the image's scale only when it is their own quantity", () => {
+    expect(pointsShareOverlayScale("anomaly", null)).toBe(true);
+    expect(pointsShareOverlayScale("anomaly", { vmin: -5, vmax: 5 })).toBe(true);
+    expect(pointsShareOverlayScale("tmi", { regional_removal: { method: "none" } })).toBe(true);
+    expect(pointsShareOverlayScale("as", { vmin: 0, vmax: 2 })).toBe(false);
+    expect(pointsShareOverlayScale("inversion_slice", {})).toBe(false);
+    expect(pointsShareOverlayScale("anomaly", { regional_removal: { method: "plane" } })).toBe(false);
   });
 });
 

@@ -115,7 +115,9 @@ const PointCanvasLayer = L.Layer.extend({
       if (x < -10 || y < -10 || x > this._canvas.width + 10 || y > this._canvas.height + 10) continue;
 
       const excluded = p.excluded;
-      const r = excluded ? 1.2 : 2;
+      // a colour scale may ask for a thinner mark (colorScale.pointRadius):
+      // the one-colour track over a derived grid, which must not hide it
+      const r = excluded ? 1.2 : this._colorScale.pointRadius || 2;
       ctx.globalAlpha = excluded ? 0.35 : 0.9;
       ctx.fillStyle = excluded ? "#9ca3af" : this._colorScale(p.value);
       ctx.fillRect(x - r, y - r, r * 2, r * 2);

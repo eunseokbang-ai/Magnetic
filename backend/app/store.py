@@ -211,6 +211,11 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
     # (overlay/export) to exactly that outline, on top of the automatic
     # convex-hull extrapolation cap in gridding.py - see set_display_boundary.
     display_boundary_polygon: list[list[float]] | None = None
+    # True once the user has set the boundary themselves - drawn it, read
+    # it from a file, or taken it off (GridMixin.set_display_boundary).
+    # Processing then leaves it alone instead of replacing it with the
+    # automatic one; asking for an automatic boundary clears it again.
+    display_boundary_manual: bool = False
     # Diagnostics from the last automatic boundary generation (buffer used,
     # area, dropped parts/holes, warnings) or {"failed": True, "reason":...}
     # - surfaced in process_summary so the user can see what the boundary
@@ -327,6 +332,11 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
     # on its own thread never captures half of an edit.
     _edit_lock: threading.RLock = field(default_factory=threading.RLock, repr=False, compare=False)
     last_overlay: OverlayState | None = None
+    # The settings of the grid and derived grid last put on the map (cell
+    # size, interpolation, background removal, the derivative options...):
+    # the report draws its maps with them, so they show what the screen
+    # showed. Empty until a grid is made. See GridMixin._remember_screen_grid.
+    screen_grid_settings: dict = field(default_factory=dict)
 
     def load_drone(self, buffers: list) -> dict:
         with self._edit_lock:
@@ -390,6 +400,13 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
         self.height_normalization = None
         self._height_correction_cache = None
         self.last_overlay = None
+        self.screen_grid_settings = {}
+        # the boundary belonged to the survey that is being replaced: a
+        # hand-drawn one kept over flights somewhere else would mask the
+        # whole grid. The next processing run makes an automatic one.
+        self.display_boundary_polygon = None
+        self.display_boundary_manual = False
+        self.auto_boundary_info = None
         for name in DERIVED_RESULTS:
             setattr(self, name, None)
         self.inversion_summary_cache = None
@@ -1013,7 +1030,11 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
         # (capped at the convex hull as before), with the reason surfaced
         # in the summary rather than failing the whole run.
         self.auto_boundary_info = None
-        if params.auto_display_boundary:
+        if self.display_boundary_manual:
+            # the user's own boundary (drawn, read from a file, or taken
+            # off) stays: it used to be replaced here without a word
+            self.auto_boundary_info = {"kept_manual": True, "has_boundary": self.display_boundary_polygon is not None}
+        elif params.auto_display_boundary:
             try:
                 self.auto_boundary_info = self.auto_display_boundary(params.display_boundary_buffer_m)
             except ProjectError as exc:
@@ -1312,6 +1333,7 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
                 self.transit_runs, df, bool(self.last_params.line_params.remove_transit) if self.last_params else True,
                 self.drone_raw.attrs.get("source_files") if self.drone_raw is not None else None),
             "display_boundary_polygon": self.display_boundary_polygon,
+            "display_boundary_manual": self.display_boundary_manual,
             "auto_boundary": self.auto_boundary_info,
         }
 

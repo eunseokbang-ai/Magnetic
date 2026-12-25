@@ -11,7 +11,7 @@ import { summariseRun } from "../lib/runSelection";
 // it returned and returns everything it declares.
 export default function useProcessingEdits(app) {
   const {
-    handleError, handleGrid, overlay, points, processSummary, projectId, refreshPoints, setActiveTransform,
+    handleError, overlay, points, processSummary, projectId, refreshCurrentOverlay, refreshPoints, setActiveTransform,
     setBaseTimeseries, setConfidenceOverlay, setError, setInversionSummary, setLastDrawnPolygon, setOverlay,
     setPoints, setProcessSummary, setRegridNotice, setReprocessNotice, setSectionResult, setValueField,
     setVolumeData, valueField,
@@ -67,7 +67,7 @@ export default function useProcessingEdits(app) {
     if (!exclusion) return;
     const excludedById = new Map(exclusion.point_id.map((id, i) => [id, exclusion.excluded[i]]));
     setPoints((prev) => prev.map((p) => (excludedById.has(p.point_id) ? { ...p, excluded: excludedById.get(p.point_id) } : p)));
-  }, []);
+  }, [setPoints]);
 
   const handleProcess = async () => {
     // A new run starts over without the edits made after the last one
@@ -246,8 +246,10 @@ export default function useProcessingEdits(app) {
       const refreshed = await api.getLineProfile(projectId, lineProfileData.line_id, valueField);
       setLineProfileData(refreshed);
     }
+    // the result that was on the map, redrawn from the edited points - the
+    // derived grid stays a derived grid (it used to fall back to the plain grid)
     if (overlay) {
-      await handleGrid();
+      await refreshCurrentOverlay();
     } else {
       setOverlay(null);
     }
@@ -321,8 +323,12 @@ export default function useProcessingEdits(app) {
     }
   };
 
+  // Also for smoothing this session did not apply itself: a project saved
+  // with smoothed points comes back with them (process_summary
+  // n_manual_smoothed) but with no undo history, and used to offer no way
+  // to take them back.
   const handleResetAllSmoothing = async () => {
-    if (smoothHistory.length === 0) return;
+    if (smoothHistory.length === 0 && !(processSummary?.n_manual_smoothed > 0)) return;
     if (!window.confirm("지금까지 적용한 스무딩을 모두 취소하고 원래 값으로 되돌립니다. 되돌린 뒤에는 복구할 수 없습니다. 계속할까요?")) return;
     try {
       setError(null);

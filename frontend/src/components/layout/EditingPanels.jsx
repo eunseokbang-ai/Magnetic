@@ -99,6 +99,7 @@ export default function EditingPanels() {
         }}
         smoothing={smoothing}
         nSmoothedActions={smoothHistory.length}
+        nSmoothedPoints={processSummary?.n_manual_smoothed || 0}
         onUndoSmoothing={handleUndoSmoothing}
         onResetAllSmoothing={handleResetAllSmoothing}
         removalMethod={removalMethod}

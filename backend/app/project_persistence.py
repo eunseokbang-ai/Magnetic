@@ -271,11 +271,15 @@ class PersistenceMixin:
             ),
             "sensor_height": self.sensor_height.to_dict() if self.sensor_height is not None else None,
             "display_boundary_polygon": self.display_boundary_polygon,
+            "display_boundary_manual": self.display_boundary_manual,
             "dem_name": self.dem_name,
             # the settings of the last inversion run: the screen puts the
             # DEM geoid correction back from them, so a re-run after
             # reopening does not quietly go back to 0
             "inversion_params": self.inversion_params.model_dump() if self.inversion_params is not None else None,
+            # the settings of the grid last put on the map: the report of a
+            # reopened project draws its maps with them (ReportMixin.report_figures)
+            "screen_grid_settings": dict(self.screen_grid_settings),
             "has_base": self.base_raw is not None,
             # where the base record came from (an observatory, a folder of
             # its files) - without it a reopened project shows the record
@@ -340,6 +344,8 @@ class PersistenceMixin:
                     self.inversion_params = InversionParams(**saved_inversion_params) if saved_inversion_params else None
                 except (TypeError, ValueError):
                     self.inversion_params = None
+                saved_grid_settings = meta.get("screen_grid_settings")
+                self.screen_grid_settings = dict(saved_grid_settings) if isinstance(saved_grid_settings, dict) else {}
 
                 self.geology_units = meta.get("geology_units") or []
                 self.geology_unit_next_id = meta.get("geology_unit_next_id", len(self.geology_units) + 1)
@@ -420,6 +426,10 @@ class PersistenceMixin:
                         self.set_display_boundary(
                             DisplayBoundaryRequest(polygon=meta.get("display_boundary_polygon"))
                         )
+                    # whether that boundary was the user's own (kept by later
+                    # processing runs) or the automatic one; a file from
+                    # before this was saved is taken as automatic, as it behaved
+                    self.display_boundary_manual = bool(meta.get("display_boundary_manual", False))
                     processed = True
 
                 progress.report("역산 결과 복원", 0.92)

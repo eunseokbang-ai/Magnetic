@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import * as api from "../api";
 import { minMax } from "../arrayUtils";
 import { DEFAULT_TRANSFORM_EXTRA_PARAMS } from "../appDefaults";
+import { changedSettings, exportStem, overlayRequestParams } from "../lib/gridRequest";
 import { legendTitle, resultInfo, shownResultKind } from "../lib/resultLabels";
 
 // 그리드와 파생 그리드의 계산·표시·내보내기, 색과 음영, 신뢰도 레이어, 표시 경계, 지점값 확인.
@@ -22,6 +23,9 @@ export default function useGridDisplay(app) {
   const [gridding, setGridding] = useState(false);
   const [boundaryMode, setBoundaryMode] = useState(false);
   const [boundaryPolygon, setBoundaryPolygon] = useState(null);
+  // the boundary is the user's own (drawn, read from a file, taken off):
+  // processing keeps it instead of making an automatic one
+  const [boundaryManual, setBoundaryManual] = useState(false);
   const [boundaryFilename, setBoundaryFilename] = useState("boundary.json");
   // Buffer distance (m) for the auto-generated boundary - the one number
   // that decides how far past the outermost flight line the map extends.
@@ -35,6 +39,12 @@ export default function useGridDisplay(app) {
   const [activeTransform, setActiveTransform] = useState("none");
   const [transformLoading, setTransformLoading] = useState(false);
   const [overlay, setOverlay] = useState(null);
+  // The request the image on the map was made with ({ transform, params }).
+  // Everything that means "the result on the map" - saving it, its
+  // confidence layer, redrawing it after an edit or in another colour -
+  // goes by this, not by the input fields, which may have been changed
+  // since (lib/gridRequest.js).
+  const [shownRequest, setShownRequest] = useState(null);
   const [confidenceOverlay, setConfidenceOverlay] = useState(null);
   const [showConfidenceOverlay, setShowConfidenceOverlay] = useState(false);
   const [confidenceLoading, setConfidenceLoading] = useState(false);
@@ -71,40 +81,31 @@ export default function useGridDisplay(app) {
   // Opacity of the KIGAM geology overlays (MapView.GEOLOGY_LAYERS).
   const [geologyOpacity, setGeologyOpacity] = useState(0.6);
 
+  // The settings on screen, as lib/gridRequest.js reads them.
+  const settings = {
+    valueField, gridCellSize, gridMethod, gridMaxDistance, alongLineSmooth, alongLineSmoothWavelength,
+    cmapName, manualRange, hillshade, hillshadeAzimuth, hillshadeAltitude, hillshadeExaggeration,
+    showContours, contourInterval, contourNLevels, stretch, transformExtraParams,
+  };
+
+  // Ask for the plain grid ("none") or a derived grid and put it on the map.
+  const requestOverlay = async (transform, params) => {
+    const resp = transform === "none"
+      ? await api.getGrid(projectId, params)
+      : await api.getTransform(projectId, { ...params, transform });
+    setOverlay(resp);
+    setShownRequest({ transform, params });
+    setActiveTransform(transform);
+    // the confidence layer on the map belonged to the result before this one
+    setConfidenceOverlay(null);
+    setRegridNotice(null);
+  };
+
   const handleGrid = async () => {
     try {
       setError(null);
       setGridding(true);
-      const resp = await api.getGrid(projectId, {
-        value: valueField,
-        cell_size_m: gridCellSize,
-        method: gridMethod,
-        max_distance_m: gridMaxDistance,
-        along_line_smooth: alongLineSmooth,
-        along_line_smooth_wavelength_m: alongLineSmoothWavelength,
-        cmap: cmapName,
-        vmin: manualRange.enabled ? manualRange.vmin : null,
-        vmax: manualRange.enabled ? manualRange.vmax : null,
-        hillshade,
-        hillshade_azimuth_deg: hillshadeAzimuth,
-        hillshade_altitude_deg: hillshadeAltitude,
-        hillshade_exaggeration: hillshadeExaggeration,
-        show_contours: showContours,
-        contour_interval_nt: contourInterval,
-        contour_n_levels: contourNLevels,
-        stretch,
-        regional_removal: transformExtraParams.regional_removal,
-        microlevel_pre_apply: transformExtraParams.microlevel_pre_apply,
-        microlevel_strength: transformExtraParams.microlevel_strength,
-        microlevel_angle_tolerance_deg: transformExtraParams.microlevel_angle_tolerance_deg,
-        microlevel_wavelength_factor: transformExtraParams.microlevel_wavelength_factor,
-        microlevel_mode: transformExtraParams.microlevel_mode,
-        microlevel_cutoff_factor: transformExtraParams.microlevel_cutoff_factor,
-      });
-      setOverlay(resp);
-      setActiveTransform("none");
-      setConfidenceOverlay(null);
-      setRegridNotice(null);
+      await requestOverlay("none", overlayRequestParams("none", settings));
     } catch (e) {
       handleError(e);
     } finally {
@@ -122,30 +123,25 @@ export default function useGridDisplay(app) {
   const gridTransform = activeTransform === "inversion_slice" ? "none" : activeTransform;
   const currentResult = sliceShown ? "inversion_slice" : gridTransform;
 
+  // The grid or derived grid the buttons for "the current result" act on:
+  // the one on the map, with the settings it was made with; with no image
+  // up, the plain grid or the derived grid last chosen, with the settings
+  // as they stand.
+  const resultRequest = () => {
+    if (overlay && shownRequest && !sliceShown) return shownRequest;
+    return { transform: gridTransform, params: overlayRequestParams(gridTransform, settings) };
+  };
+
   const handleGridConfidence = async () => {
     if (sliceShown) return;                 // no confidence layer exists for a slice; the button is off
     try {
       setError(null);
       setConfidenceLoading(true);
       // for the layer that is on the map: a derived grid has its own, carried through the transform
-      const derived = gridTransform && gridTransform !== "none";
-      const resp = derived
-        ? await api.getTransformConfidence(projectId, {
-            transform: gridTransform,
-            value: valueField,
-            cell_size_m: gridCellSize,
-            method: gridMethod,
-            max_distance_m: gridMaxDistance,
-            along_line_smooth: alongLineSmooth,
-            along_line_smooth_wavelength_m: alongLineSmoothWavelength,
-            ...transformExtraParams,
-          })
-        : await api.getGridConfidence(projectId, {
-            value: valueField,
-            cell_size_m: gridCellSize,
-            method: gridMethod,
-            max_distance_m: gridMaxDistance,
-          });
+      const { transform, params } = resultRequest();
+      const resp = transform !== "none"
+        ? await api.getTransformConfidence(projectId, { ...params, transform })
+        : await api.getGridConfidence(projectId, params);
       setConfidenceOverlay(resp);
       setShowConfidenceOverlay(true);
     } catch (e) {
@@ -169,6 +165,7 @@ export default function useGridDisplay(app) {
   useEffect(() => {
     if (processSummary && "display_boundary_polygon" in processSummary) {
       setBoundaryPolygon(processSummary.display_boundary_polygon || null);
+      setBoundaryManual(!!processSummary.display_boundary_manual);
     }
     // Processing reports what its own automatic boundary did (buffer used,
     // area, any warning about split blocks) - show that, not a stale
@@ -181,21 +178,62 @@ export default function useGridDisplay(app) {
     }
   }, [processSummary]);
 
-  // Re-request whichever overlay (plain grid or an active derived
-  // transform) is currently shown, so a boundary draw/clear is reflected
-  // on the map immediately instead of only taking effect the next time the
-  // user happens to regenerate the grid/transform themselves.
+  // Re-request the result that is on the map - the same grid or derived
+  // grid with the same settings - so that a boundary draw/clear or an edit
+  // of the points shows at once. (It used to fall back to the plain grid
+  // with the settings in the input fields: after removing a structure while
+  // looking at AS, the map went back to the anomaly grid.)
   const refreshCurrentOverlay = async () => {
     if (!overlay) return;
     // a depth slice is cut from the inversion mesh, not from the grid: the
     // display boundary does not change it, so it stays as it is
     if (sliceShown) return;
-    if (gridTransform === "none") {
-      await handleGrid();
-    } else {
-      await handleTransform(gridTransform);
+    try {
+      setTransformLoading(true);
+      if (shownRequest) await requestOverlay(shownRequest.transform, shownRequest.params);
+      else await requestOverlay("none", overlayRequestParams("none", settings));
+    } catch (e) {
+      handleError(e);
+    } finally {
+      setTransformLoading(false);
     }
   };
+
+  // The image on the map again, drawn differently (colormap, range): the
+  // same result and settings, only the given drawing settings changed.
+  const restyleShown = async (patch) => {
+    if (!overlay) return;
+    try {
+      setError(null);
+      setTransformLoading(true);
+      if (sliceShown) {
+        const req = { ...(overlay.slice_request || { layer_index: overlay.layer_index }), ...patch };
+        const resp = await api.getInversionSlice(projectId, req);
+        setOverlay({ ...resp, slice_request: req });
+      } else if (shownRequest) {
+        await requestOverlay(shownRequest.transform, { ...shownRequest.params, ...patch });
+      }
+    } catch (e) {
+      handleError(e);
+    } finally {
+      setTransformLoading(false);
+    }
+  };
+
+  // A colormap picked in the legend goes onto the map at once: the legend
+  // shows the colours of the image that is up, so the two cannot differ.
+  // On an inversion slice it recolours that slice only; the grid keeps its own.
+  const handleCmapChange = async (name) => {
+    if (!sliceShown) setCmapName(name);
+    await restyleShown({ cmap: name });
+  };
+
+  // "표시 범위 수동 지정" as it stands in the legend, onto the map.
+  const handleApplyManualRange = () =>
+    restyleShown({
+      vmin: manualRange.enabled ? manualRange.vmin : null,
+      vmax: manualRange.enabled ? manualRange.vmax : null,
+    });
 
   const handleBoundaryDrawn = async (coords) => {
     setBoundaryMode(false);
@@ -203,6 +241,8 @@ export default function useGridDisplay(app) {
     try {
       const resp = await api.setDisplayBoundary(projectId, coords);
       setBoundaryPolygon(resp.display_boundary_polygon || null);
+      setBoundaryManual(true);
+      setAutoBoundaryInfo(null);
       await refreshCurrentOverlay();
     } catch (e) {
       handleError(e);
@@ -214,6 +254,8 @@ export default function useGridDisplay(app) {
     try {
       const resp = await api.setDisplayBoundary(projectId, null);
       setBoundaryPolygon(resp.display_boundary_polygon || null);
+      setBoundaryManual(true);
+      setAutoBoundaryInfo(null);
       await refreshCurrentOverlay();
     } catch (e) {
       handleError(e);
@@ -242,6 +284,7 @@ export default function useGridDisplay(app) {
       const bufferM = boundaryBufferM === "" || boundaryBufferM === null ? null : Number(boundaryBufferM);
       const resp = await api.autoDisplayBoundary(projectId, bufferM);
       setBoundaryPolygon(resp.display_boundary_polygon || null);
+      setBoundaryManual(false);
       setAutoBoundaryInfo(resp);
       // Show whatever the backend actually used, so an auto run stops
       // looking like an empty box.
@@ -277,6 +320,8 @@ export default function useGridDisplay(app) {
       }
       const resp = await api.setDisplayBoundary(projectId, polygon);
       setBoundaryPolygon(resp.display_boundary_polygon || null);
+      setBoundaryManual(true);
+      setAutoBoundaryInfo(null);
       await refreshCurrentOverlay();
     } catch (e) {
       handleError(e);
@@ -329,32 +374,7 @@ export default function useGridDisplay(app) {
         return;
       }
       setTransformLoading(true);
-      const resp = await api.getTransform(projectId, {
-        transform: name,
-        value: valueField,
-        cell_size_m: gridCellSize,
-        method: gridMethod,
-        max_distance_m: gridMaxDistance,
-        along_line_smooth: alongLineSmooth,
-        along_line_smooth_wavelength_m: alongLineSmoothWavelength,
-        cmap: cmapName,
-        vmin: manualRange.enabled ? manualRange.vmin : null,
-        vmax: manualRange.enabled ? manualRange.vmax : null,
-        hillshade,
-        hillshade_azimuth_deg: hillshadeAzimuth,
-        hillshade_altitude_deg: hillshadeAltitude,
-        hillshade_exaggeration: hillshadeExaggeration,
-        show_contours: showContours,
-        contour_interval_nt: contourInterval,
-        contour_n_levels: contourNLevels,
-        stretch,
-        ...transformExtraParams,
-      });
-      setOverlay(resp);
-      setActiveTransform(name);
-      // the confidence layer on the map belonged to the result before this one
-      setConfidenceOverlay(null);
-      setRegridNotice(null);
+      await requestOverlay(name, overlayRequestParams(name, settings));
     } catch (e) {
       handleError(e);
     } finally {
@@ -373,34 +393,12 @@ export default function useGridDisplay(app) {
         await api.exportInversionSliceGeotiff(projectId, req, `inversion_slice_layer${req.layer_index}.tif`);
         return;
       }
-      const base = {
-        value: valueField,
-        cell_size_m: gridCellSize,
-        method: gridMethod,
-        max_distance_m: gridMaxDistance,
-        along_line_smooth: alongLineSmooth,
-        along_line_smooth_wavelength_m: alongLineSmoothWavelength,
-        colored: exportGeotiffColored,
-        cmap: cmapName,
-        vmin: manualRange.enabled ? manualRange.vmin : null,
-        vmax: manualRange.enabled ? manualRange.vmax : null,
-        hillshade,
-        hillshade_azimuth_deg: hillshadeAzimuth,
-        hillshade_altitude_deg: hillshadeAltitude,
-        hillshade_exaggeration: hillshadeExaggeration,
-        stretch,
-        ...transformExtraParams,
-      };
-      const suffix = exportGeotiffColored ? "_colored" : "";
-      if (gridTransform === "none") {
-        await api.exportGridGeotiff(projectId, base, `${valueField}_${gridCellSize}m${suffix}.tif`);
-      } else {
-        await api.exportTransformGeotiff(
-          projectId,
-          { ...base, transform: gridTransform },
-          `${gridTransform}_${gridCellSize}m${suffix}.tif`
-        );
-      }
+      // the result on the map, with the settings and colours it was made with
+      const { transform, params } = resultRequest();
+      const body = { ...params, colored: exportGeotiffColored };
+      const name = `${exportStem(transform, params)}${exportGeotiffColored ? "_colored" : ""}.tif`;
+      if (transform === "none") await api.exportGridGeotiff(projectId, body, name);
+      else await api.exportTransformGeotiff(projectId, { ...body, transform }, name);
     } catch (e) {
       handleError(e);
     } finally {
@@ -421,20 +419,10 @@ export default function useGridDisplay(app) {
     try {
       setError(null);
       setExportingXyz(true);
-      const base = {
-        value: valueField,
-        cell_size_m: gridCellSize,
-        method: gridMethod,
-        max_distance_m: gridMaxDistance,
-        along_line_smooth: alongLineSmooth,
-        along_line_smooth_wavelength_m: alongLineSmoothWavelength,
-        ...transformExtraParams,
-      };
-      if (gridTransform === "none") {
-        await api.exportGridXyz(projectId, base, `${valueField}_${gridCellSize}m.xyz`);
-      } else {
-        await api.exportTransformXyz(projectId, { ...base, transform: gridTransform }, `${gridTransform}_${gridCellSize}m.xyz`);
-      }
+      const { transform, params } = resultRequest();
+      const name = `${exportStem(transform, params)}.xyz`;
+      if (transform === "none") await api.exportGridXyz(projectId, params, name);
+      else await api.exportTransformXyz(projectId, { ...params, transform }, name);
     } catch (e) {
       handleError(e);
     } finally {
@@ -447,20 +435,10 @@ export default function useGridDisplay(app) {
     try {
       setError(null);
       setExportingGrd(true);
-      const base = {
-        value: valueField,
-        cell_size_m: gridCellSize,
-        method: gridMethod,
-        max_distance_m: gridMaxDistance,
-        along_line_smooth: alongLineSmooth,
-        along_line_smooth_wavelength_m: alongLineSmoothWavelength,
-        ...transformExtraParams,
-      };
-      if (gridTransform === "none") {
-        await api.exportGridGrd(projectId, base, `${valueField}_${gridCellSize}m.grd`);
-      } else {
-        await api.exportTransformGrd(projectId, { ...base, transform: gridTransform }, `${gridTransform}_${gridCellSize}m.grd`);
-      }
+      const { transform, params } = resultRequest();
+      const name = `${exportStem(transform, params)}.grd`;
+      if (transform === "none") await api.exportGridGrd(projectId, params, name);
+      else await api.exportTransformGrd(projectId, { ...params, transform }, name);
     } catch (e) {
       handleError(e);
     } finally {
@@ -488,20 +466,10 @@ export default function useGridDisplay(app) {
     if (sliceExportUnavailable()) return;
     try {
       setError(null);
-      const base = {
-        value: valueField,
-        cell_size_m: gridCellSize,
-        method: gridMethod,
-        max_distance_m: gridMaxDistance,
-        along_line_smooth: alongLineSmooth,
-        along_line_smooth_wavelength_m: alongLineSmoothWavelength,
-        ...transformExtraParams,
-      };
-      if (gridTransform === "none") {
-        await api.exportGridGpkg(projectId, base, `${valueField}_${gridCellSize}m.gpkg`);
-      } else {
-        await api.exportTransformGpkg(projectId, { ...base, transform: gridTransform }, `${gridTransform}_${gridCellSize}m.gpkg`);
-      }
+      const { transform, params } = resultRequest();
+      const name = `${exportStem(transform, params)}.gpkg`;
+      if (transform === "none") await api.exportGridGpkg(projectId, params, name);
+      else await api.exportTransformGpkg(projectId, { ...params, transform }, name);
     } catch (e) {
       handleError(e);
     }
@@ -548,12 +516,28 @@ export default function useGridDisplay(app) {
   const legendUnit = resultInfo(shownResult).unit;
 
   const legendRange = overlay ? { vmin: overlay.vmin, vmax: overlay.vmax } : colorRange;
+  // The colours of the image on the map (a slice has its own colormap);
+  // with no image, the colormap the survey points are drawn in.
+  const legendCmap = overlay?.cmap || cmapName;
+
+  // Settings changed since the image on the map was made: it does not show
+  // them yet, and neither does a file saved from it.
+  const pendingSettingChanges = overlay && shownRequest && !sliceShown
+    ? changedSettings(shownRequest.params, overlayRequestParams(shownRequest.transform, settings), shownRequest.transform)
+    : [];
+  // the manual range in the legend differs from the range the image was asked with
+  const shownRange = sliceShown ? overlay?.slice_request : shownRequest?.params;
+  const wantedVmin = manualRange.enabled ? manualRange.vmin : null;
+  const wantedVmax = manualRange.enabled ? manualRange.vmax : null;
+  const manualRangePending = !!overlay && !!shownRange
+    && ((shownRange.vmin ?? null) !== (wantedVmin ?? null) || (shownRange.vmax ?? null) !== (wantedVmax ?? null));
 
   // Another survey is on screen (a project opened, new flights uploaded):
   // nothing drawn from the one before it may stay. Settings (cell size,
   // interpolation, colors) are the user's and are kept.
   const resetGridDisplay = () => {
     setOverlay(null);
+    setShownRequest(null);
     setActiveTransform("none");
     setConfidenceOverlay(null);
     setShowConfidenceOverlay(false);
@@ -561,6 +545,7 @@ export default function useGridDisplay(app) {
     setInspectPoints([]);
     setBoundaryMode(false);
     setBoundaryPolygon(null);            // set again from the new process summary, if it has one
+    setBoundaryManual(false);
     setAutoBoundaryInfo(null);
     setBoundaryBufferM("");
     setLastDrawnPolygon(null);
@@ -588,5 +573,6 @@ export default function useGridDisplay(app) {
     handleInspectClick, handleJumpToExtremum, handleTransform, handleExportGeotiff, handleExportXyz,
     handleExportGrd, handleExportBln, handleExportGpkg, handleExportPointsCsv, autoColorRange, colorRange,
     legendStats, legendLabel, legendRange, sliceShown, currentResult, shownResult, legendUnit, resetGridDisplay,
+    boundaryManual, legendCmap, handleCmapChange, handleApplyManualRange, manualRangePending, pendingSettingChanges, shownRequest,
   };
 }

@@ -68,6 +68,8 @@ from .project_common import (
 )
 
 
+_UNSET = object()
+
 # Below this a cell rests more on interpolation than on readings - the line the
 # confidence layers' "low" share and the Euler solutions' flag are drawn at.
 LOW_CONFIDENCE = 0.5
@@ -81,6 +83,20 @@ ALTITUDE_SPREAD_FRACTION = 0.1
 # an edge or a peak is.
 _RTP_DERIVED_TRANSFORMS = frozenset({"1vd", "2vd", "thdr", "tilt", "theta", "dx", "dy", "dxx", "dyy", "dxy", "dxz", "dyz"})
 ALTITUDE_SPREAD_FLOOR_M = 3.0
+
+# What of a grid or derived-grid request decides the values of the result -
+# not how it is drawn, and not the one-transform settings (continuation
+# height, trend order). Project.screen_grid_settings holds these as last
+# asked for on the map, for the report (ReportMixin.report_figures).
+SCREEN_GRID_FIELDS = (
+    "cell_size_m", "method", "max_distance_m", "along_line_smooth", "along_line_smooth_wavelength_m",
+    "regional_removal", "microlevel_pre_apply", "microlevel_strength", "microlevel_angle_tolerance_deg",
+    "microlevel_wavelength_factor", "microlevel_mode", "microlevel_cutoff_factor",
+)
+SCREEN_DERIVED_FIELDS = (
+    "derive_from_rtp", "derivative_presmooth", "derivative_presmooth_factor", "boundary_continuation",
+    "equivalent_source_factor", "boundary_margin_mode", "boundary_margin_m",
+)
 
 
 class GridMixin:
@@ -98,8 +114,12 @@ class GridMixin:
             if not rings or any(len(ring) < 3 for ring in rings):
                 raise ProjectError("polygon은 최소 3개의 [lat, lon] 좌표가 필요합니다.")
         self.display_boundary_polygon = req.polygon
+        # The user's own boundary - drawn, read from a file, or taken off:
+        # processing leaves it as it is from now on (store.run_pipeline)
+        # until an automatic one is asked for again.
+        self.display_boundary_manual = True
         self.mark_changed()
-        return {"display_boundary_polygon": self.display_boundary_polygon}
+        return {"display_boundary_polygon": self.display_boundary_polygon, "display_boundary_manual": True}
 
     def auto_display_boundary(self, buffer_m: float | None = None) -> dict:
         """Derive the display boundary from the flown lines themselves -
@@ -160,9 +180,11 @@ class GridMixin:
         # shape, so saved projects and exported boundary JSON stay readable
         # by anything that predates multi-part support - see boundary_rings.
         self.display_boundary_polygon = rings[0] if len(rings) == 1 else rings
+        self.display_boundary_manual = False
 
         return {
             "display_boundary_polygon": self.display_boundary_polygon,
+            "display_boundary_manual": False,
             # Rounded only for display/round-tripping through the UI input;
             # the geometry above used the full-precision value.
             "buffer_m": round(result.buffer_m, 1),
@@ -466,7 +488,7 @@ class GridMixin:
         if abs(self.inclination_deg) >= RTP_LOW_LATITUDE_INCLINATION_DEG:
             return None
         return (
-            f"자기 복각이 낮아({self.inclination_deg:.1f}°) 극자기 변환(RTP)이 수치적으로 불안정한 구간입니다 - "
+            f"자기 복각이 낮아({self.inclination_deg:.1f}°) 극자화 변환(RTP)이 수치적으로 불안정한 구간입니다 - "
             "측선 방향으로 늘어진 줄무늬 인공 신호가 나타날 수 있습니다. 저위도에서도 안정적인 "
             "적도자기 변환(RTE)을 대신 사용하는 것을 권장합니다."
         )
@@ -535,7 +557,19 @@ class GridMixin:
             interval=req.contour_interval_nt, n_levels=req.contour_n_levels,
         )
         self.last_overlay = OverlayState(grid.values, grid.easting, grid.northing, req.value)
+        self._remember_screen_grid(req)
         return overlay
+
+    def _remember_screen_grid(self, req) -> None:
+        """Keep the settings of the grid just put on the map. A plain grid
+        request has no derivative options: those stay as the last derived
+        grid left them, so "그리드 생성" after looking at AS does not turn
+        the report's AS back to the defaults."""
+        fields = SCREEN_GRID_FIELDS + (SCREEN_DERIVED_FIELDS if isinstance(req, TransformRequest) else ())
+        changed = {name: getattr(req, name) for name in fields if hasattr(req, name)}
+        if any(self.screen_grid_settings.get(k, _UNSET) != v for k, v in changed.items()):
+            self.screen_grid_settings = {**self.screen_grid_settings, **changed}
+            self.mark_changed()
 
     def get_grid_confidence_overlay(self, req: GridConfidenceRequest) -> dict:
         """A companion "how much should this cell be trusted" layer for
@@ -1017,6 +1051,7 @@ class GridMixin:
             interval=req.contour_interval_nt, n_levels=req.contour_n_levels,
         )
         self.last_overlay = OverlayState(values, grid.easting, grid.northing, req.transform)
+        self._remember_screen_grid(req)
         return overlay
 
     @_as_job("그리드 내보내기")

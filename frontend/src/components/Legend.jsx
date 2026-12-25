@@ -38,6 +38,12 @@ const STRETCH_NOTES = {
 // readout at its foot keeps its room while nothing is hovered, or every
 // panel below would jump as the mouse crosses the survey points.
 //
+// `cmapName` is the colormap of the image on the map (the server says
+// which it drew with), so the bar and the map cannot differ; picking
+// another redraws the map. The manual range is typed first and put on the
+// map with its own button - until then the bar keeps the range of the
+// image that is up.
+//
 // `kind` is the result on the map (lib/resultLabels.js) and decides the
 // decimals; `unit` is its unit. The hovered survey point is not that
 // result: it carries the points' own value (`pointKind`: anomaly or TMI),
@@ -56,6 +62,9 @@ export default function Legend({
   onCmapChange,
   manualRange,
   onManualRangeChange,
+  manualRangePending,
+  onApplyManualRange,
+  busy,
   stats,
   hoverPoint,
   extrema,
@@ -102,7 +111,7 @@ export default function Legend({
       <div style={{ fontSize: 12 }}>
         <label style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
           <span style={{ color: "#6b5c42", whiteSpace: "nowrap" }}>컬러맵</span>
-          <select style={inputStyle} value={cmapName} onChange={(e) => onCmapChange(e.target.value)}>
+          <select data-testid="legend-cmap" style={inputStyle} value={cmapName} disabled={busy} onChange={(e) => onCmapChange(e.target.value)}>
             {COLORMAP_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
@@ -132,6 +141,17 @@ export default function Legend({
               onChange={(e) => updateManual("vmax", e.target.value === "" ? null : parseFloat(e.target.value))}
             />
           </div>
+        )}
+        {manualRangePending && onApplyManualRange && (
+          <button
+            data-testid="legend-apply-range"
+            onClick={onApplyManualRange}
+            disabled={busy || (manualRange.enabled && (manualRange.vmin == null || manualRange.vmax == null))}
+            title="위에 적은 표시 범위로 지도를 다시 그립니다. 누르기 전까지 지도와 범례는 지금 그려진 범위 그대로입니다."
+            style={{ marginTop: 4, width: "100%", padding: "4px 6px", fontSize: 11.5, borderRadius: 4, border: "1px solid #dcb37a", background: "#faf0e2", color: "#8a4f18", cursor: "pointer" }}
+          >
+            {busy ? "다시 그리는 중..." : manualRange.enabled ? "이 범위로 지도 다시 그리기" : "자동 범위로 지도 다시 그리기"}
+          </button>
         )}
       </div>
 

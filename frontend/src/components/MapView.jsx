@@ -7,7 +7,7 @@ import "leaflet-draw";
 import "leaflet-imageoverlay-rotated";
 import { makeColorScale } from "../colormap";
 import { minMax } from "../arrayUtils";
-import { resultInfo, valueDigits } from "../lib/resultLabels";
+import { pointsShareOverlayScale, resultInfo, valueDigits } from "../lib/resultLabels";
 import { eulerDepthRange, eulerMarkerStyle } from "../lib/eulerDisplay.js";
 import pointCanvasLayer from "../leafletPointCanvasLayer";
 
@@ -16,7 +16,11 @@ import pointCanvasLayer from "../leafletPointCanvasLayer";
 // event-listener registration is the actual bottleneck, and it was rebuilt
 // from scratch on every color-range/value-field tweak. The layer is created
 // once and only re-painted via setData() afterwards.
-function PointLayer({ points, vmin, vmax, cmapName, colorStops, onHover, onClick, clickable }) {
+// `plain` draws every point in one colour - for points shown over an image
+// of another quantity (lib/resultLabels.js pointsShareOverlayScale).
+const PLAIN_POINT_COLOR = "#2c2418";
+
+function PointLayer({ points, vmin, vmax, cmapName, colorStops, plain, onHover, onClick, clickable }) {
   const map = useMap();
   const layerRef = useRef(null);
   const onHoverRef = useRef(onHover);
@@ -42,9 +46,9 @@ function PointLayer({ points, vmin, vmax, cmapName, colorStops, onHover, onClick
 
   useEffect(() => {
     if (!layerRef.current) return;
-    const colorScale = makeColorScale(cmapName, vmin, vmax, colorStops);
+    const colorScale = plain ? Object.assign(() => PLAIN_POINT_COLOR, { pointRadius: 0.75 }) : makeColorScale(cmapName, vmin, vmax, colorStops);
     layerRef.current.setData(points || [], colorScale);
-  }, [points, vmin, vmax, cmapName, colorStops]);
+  }, [points, vmin, vmax, cmapName, colorStops, plain]);
 
   return null;
 }
@@ -790,6 +794,34 @@ function GeologyUnitLayer({ geojson }) {
   return null;
 }
 
+// The geology blocks drawn for the 3-D inversion's reference model
+// (13. 3차원 역산 → 지질 정보): each polygon with its number, name and
+// susceptibility. A block used to disappear from the map the moment it was
+// finished, leaving only a row in the panel - with several blocks there
+// was no way to see what was covered, left out, or drawn twice.
+const INVERSION_BLOCK_COLORS = ["#0f766e", "#7c3aed", "#b45309", "#be123c", "#1d4ed8", "#4d7c0f"];
+
+function InversionBlockLayer({ units }) {
+  if (!units || units.length === 0) return null;
+  return units
+    .filter((u) => Array.isArray(u.path) && u.path.length >= 3)
+    .map((u, i) => {
+      const color = INVERSION_BLOCK_COLORS[i % INVERSION_BLOCK_COLORS.length];
+      return (
+        <Polygon
+          key={u.id}
+          positions={u.path}
+          interactive={false}
+          pathOptions={{ color, weight: 2, dashArray: "6 4", fillColor: color, fillOpacity: 0.08 }}
+        >
+          <Tooltip permanent direction="center" className="inversion-block-label">
+            #{u.id} {u.name} · {u.susceptibility_si} SI
+          </Tooltip>
+        </Polygon>
+      );
+    });
+}
+
 function hashCode(s) {
   let h = 0;
   for (let i = 0; i < s.length; i += 1) h = (h * 31 + s.charCodeAt(i)) | 0;
@@ -1049,6 +1081,7 @@ export default function MapView({
   analyticSignalDepthPoints,
   contacts,
   geologyUnits,
+  inversionBlocks,
   prospectivityTargets,
   prospectivityOverlay,
   onBoundsChange,
@@ -1212,13 +1245,16 @@ export default function MapView({
       {/* colorRange here is the *displayed grid's* range (see App.jsx's
           legendRange), not the raw point min/max: the points sit on top of
           that image, so anything else makes every flight line a stripe of
-          the wrong color. */}
+          the wrong color. Over an image of another quantity (AS, a tilt
+          angle, a slice, a grid with its background removed) that range
+          is not theirs at all, and they are drawn in one colour. */}
       <PointLayer
         points={pointsVisible ? points : []}
         vmin={colorRange.vmin}
         vmax={colorRange.vmax}
         cmapName={overlay?.cmap || cmapName}
         colorStops={overlay?.color_stops}
+        plain={!pointsShareOverlayScale(overlayKind, overlay)}
         onHover={onHoverPoint}
         onClick={onPointClick}
         clickable={pointsClickable}
@@ -1235,6 +1271,7 @@ export default function MapView({
       {analyticSignalDepthPoints && <DepthEstimationLayer points={analyticSignalDepthPoints} color="#7c3aed" />}
       {contacts && <ContactLayer contacts={contacts} />}
       <GeologyUnitLayer geojson={geologyUnits} />
+      <InversionBlockLayer units={inversionBlocks} />
       {prospectivityOverlay &&
         (prospectivityOverlay.topleft && prospectivityOverlay.topright && prospectivityOverlay.bottomleft ? (
           <RotatedImageOverlay

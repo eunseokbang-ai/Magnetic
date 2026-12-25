@@ -970,7 +970,12 @@ class AnomalyCandidateRequest(BaseModel):
     operator has chosen which ones are structures and which are geology."""
     field: CandidateField = "as"
     n_candidates: int = Field(10, gt=0, le=100)
-    cell_size_m: float = Field(2.0, gt=0)
+    # 5 m, the value the screen has always sent (appDefaults.js
+    # DEFAULT_ANOMALY_CANDIDATE_PARAMS): the default here used to be 2 m,
+    # so a request that left it out scanned a different grid from the one
+    # the panel's "default" scans - and 2 m over a survey of a few km2 is
+    # millions of cells. One default now, for both.
+    cell_size_m: float = Field(5.0, gt=0)
     method: GridMethod = DEFAULT_GRID_METHOD
     max_distance_m: Optional[float] = None
     # Order of the polynomial regional removed when field="residual".

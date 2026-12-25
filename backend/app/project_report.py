@@ -9,12 +9,12 @@ import pandas as pd
 
 from magcore import progress
 from magcore.report_document import grid_figure, label, lines_figure, series_figure, to_docx, to_html, to_pdf
-from magcore.transforms import analytic_signal, reduction_to_pole, vertical_derivative
 
 from magcore.inversion import near_surface_susceptibility
 
-from .models import DEFAULT_GRID_METHOD
+from .models import GridRequest, TransformRequest
 from .project_common import ProjectError, _as_job
+from .project_grids import SCREEN_DERIVED_FIELDS, SCREEN_GRID_FIELDS, _CONTINUATION_TRANSFORMS
 
 # A report map does not need the screen's finest grid, and a 10 Hz survey
 # over several km2 at 2 m cells is millions of them: the cell is a quarter
@@ -31,19 +31,76 @@ class ReportMixin:
             cell *= 1.5
         return round(cell, 1)
 
+    def _report_grid_settings(self) -> tuple[dict, bool]:
+        """The grid settings the report's maps are made with, and whether
+        they are the screen's. With a grid made on the map they are that
+        grid's (Project.screen_grid_settings): its cell size,
+        interpolation, background removal and derivative options. With
+        none made yet they are the defaults of a grid request at the
+        report's own cell size (_report_cell_size)."""
+        saved = {k: v for k, v in (self.screen_grid_settings or {}).items() if k in SCREEN_GRID_FIELDS + SCREEN_DERIVED_FIELDS}
+        if saved.get("cell_size_m"):
+            return TransformRequest(transform="as", **saved).model_dump(include=set(SCREEN_GRID_FIELDS + SCREEN_DERIVED_FIELDS)), True
+        defaults = TransformRequest(transform="as", cell_size_m=self._report_cell_size())
+        return defaults.model_dump(include=set(SCREEN_GRID_FIELDS + SCREEN_DERIVED_FIELDS)), False
+
+    def _report_conditions(self, settings: dict, from_screen: bool, transform: str | None = None) -> str:
+        """One sentence for a caption: what this map was made with."""
+        method = {"linear": "선형 보간", "nearest": "최근접 보간", "cubic": "3차 보간", "spline": "스플라인 보간", "minimum_curvature": "최소곡률", "boxing": "박스 평균"}.get(settings["method"], settings["method"])
+        ko = [f"셀 {settings['cell_size_m']:g} m", method]
+        en = [f"cell {settings['cell_size_m']:g} m", f"{settings['method']} interpolation"]
+        if settings.get("max_distance_m"):
+            ko.append(f"보간 반경 {settings['max_distance_m']:g} m"); en.append(f"search radius {settings['max_distance_m']:g} m")
+        if not settings.get("along_line_smooth", True):
+            ko.append("측선방향 평활 없음"); en.append("no along-line smoothing")
+        removal = settings.get("regional_removal", "none")
+        if removal != "none":
+            name = {"level": "수준(중앙값)", "plane": "1차 추세면", "quadratic": "2차 추세면"}[removal]
+            ko.append(f"광역 배경 제거: {name}"); en.append(f"regional removed: {removal}")
+        if settings.get("microlevel_pre_apply"):
+            ko.append("마이크로레벨링 적용"); en.append("micro-levelled")
+        if transform is not None:
+            # what actually ran, as the screen's own notes report it - an
+            # option can be on and still not apply to this transform
+            req = TransformRequest(transform=transform, value="anomaly", **settings)
+            cell_m = float(settings["cell_size_m"])
+            if self._rtp_derivation_report(req).get("applied"):
+                ko.append("RTP한 격자에서 계산"); en.append("computed from the RTP grid")
+            if req.equivalent_source_factor and transform in _CONTINUATION_TRANSFORMS and self._equivalent_source_depth(req, cell_m) is not None:
+                ko.append(f"등가 소스층(측선 간격의 {req.equivalent_source_factor:g}배 깊이)")
+                en.append(f"equivalent-source layer ({req.equivalent_source_factor:g} line spacings deep)")
+            if self._presmooth_report(req, cell_m).get("applied"):
+                ko.append("측선직각 평활"); en.append("across-line pre-smoothing")
+            if req.boundary_margin_mode == "mask":
+                ko.append("경계 여백 가림"); en.append("edge margin masked")
+        source_ko = "지도에서 마지막으로 만든 격자와 같은 조건" if from_screen else "지도에서 격자를 만든 적이 없어 기본 조건"
+        source_en = "as last gridded on the map" if from_screen else "defaults; no grid was made on the map"
+        return label(f"조건({source_ko}): {', '.join(ko)}.", f"Made with ({source_en}): {', '.join(en)}.")
+
     def report_figures(self) -> list[dict]:
         """The maps of this project a report needs, each as {key, title,
         caption, png, after}: `after` is the report section it belongs
-        under. Drawn from the data as it stands now - the same grid the
-        screen would make at this cell size, with the display boundary
-        applied - and only those the project can support (no RTP without
-        a field direction, no base station plot without a base record)."""
+        under. Drawn from the data as it stands now, through the code the
+        screen's own grids go through, with the settings of the grid last
+        put on the map (see _report_grid_settings) - so a map in the report
+        is the map that was looked at, and each caption says with what it
+        was made. Only those the project can support (no RTP without a
+        field direction, no base station plot without a base record)."""
         if self.processed is None:
             raise ProjectError("자료 처리를 먼저 실행하세요.")
         df = self.processed
         active = self._active_mask().to_numpy()
-        cell = self._report_cell_size()
+        settings, from_screen = self._report_grid_settings()
+        cell = settings["cell_size_m"]
         figures: list[dict] = []
+        grid_req = GridRequest(value="anomaly", **{k: v for k, v in settings.items() if k in SCREEN_GRID_FIELDS})
+
+        def derived(transform: str):
+            """A derived grid as the screen makes it, and the grid it lies on."""
+            return self._export_values(TransformRequest(transform=transform, value="anomaly", **settings), True)
+
+        def made_with(transform: str | None = None) -> str:
+            return self._report_conditions(settings, from_screen, transform)
 
         def add(key, title, caption, png, after):
             figures.append({"key": key, "title": title, "caption": caption, "png": png, "after": after})
@@ -56,32 +113,35 @@ class ReportMixin:
             "4.")
 
         progress.report("격자 보간", 0.2)
-        grid = self._grid_for("anomaly", cell, DEFAULT_GRID_METHOD)
-        values = self._apply_display_boundary(grid.values, grid)
-        note = label(f"셀 {cell:g} m, 등치선 포함. 색 범위는 2~98 백분위.", f"Cell {cell:g} m, with contours. Colour range: 2nd-98th percentile.")
-        add("anomaly", label("자력 이상도", "Magnetic anomaly"), note,
-            grid_figure(values, grid.easting, grid.northing, label("자력 이상도", "Magnetic anomaly"), "nT", contours=True), "5.")
+        values, grid = self._export_values(grid_req, False)
+        removed = settings.get("regional_removal", "none") != "none"
+        anomaly_title = label("자력 이상도 (광역 배경 제거)", "Magnetic anomaly (regional removed)") if removed else label("자력 이상도", "Magnetic anomaly")
+        add("anomaly", anomaly_title,
+            label(f"등치선 포함. 색 범위는 2~98 백분위. {made_with()}", f"With contours. Colour range: 2nd-98th percentile. {made_with()}"),
+            grid_figure(values, grid.easting, grid.northing, anomaly_title, "nT", contours=True), "5.")
 
-        filled = grid.values
         if self.inclination_deg is not None:
             progress.report("극자화 변환", 0.4)
-            rtp = self._apply_display_boundary(reduction_to_pole(filled, grid.cell_size_m, self.inclination_deg, self.declination_deg), grid)
+            rtp, _ = derived("rtp")
             add("rtp", label("극자화 변환 (RTP)", "Reduction to the pole"),
-                label(f"복각 {self.inclination_deg:.1f}°, 편각 {self.declination_deg:.1f}°. 유도자화를 가정한 변환이다.",
-                      f"Inclination {self.inclination_deg:.1f} deg, declination {self.declination_deg:.1f} deg; assumes induced magnetization."),
+                label(f"복각 {self.inclination_deg:.1f}°, 편각 {self.declination_deg:.1f}°. 유도자화를 가정한 변환이다. {made_with('rtp')}",
+                      f"Inclination {self.inclination_deg:.1f} deg, declination {self.declination_deg:.1f} deg; assumes induced magnetization. {made_with('rtp')}"),
                 grid_figure(rtp, grid.easting, grid.northing, label("극자화 변환 (RTP)", "Reduction to the pole"), "nT", contours=True), "5.")
         progress.report("미분 산출물", 0.55)
-        asig = self._apply_display_boundary(analytic_signal(filled, grid.cell_size_m), grid)
+        asig, _ = derived("as")
         add("as", label("해석신호 (AS)", "Analytic signal"),
-            label("자화 방향과 무관하게 소스 위에서 커지는 양.", "Peaks over sources whatever their magnetization direction."),
+            label(f"자화 방향과 무관하게 소스 위에서 커지는 양. {made_with('as')}", f"Peaks over sources whatever their magnetization direction. {made_with('as')}"),
             grid_figure(asig, grid.easting, grid.northing, label("해석신호 (AS)", "Analytic signal"), "nT/m", cmap="magma", symmetric=False), "5.")
-        vd = self._apply_display_boundary(vertical_derivative(filled, grid.cell_size_m, order=1), grid)
+        vd, _ = derived("1vd")
         add("1vd", label("1차 수직미분", "First vertical derivative"),
-            label("얕은 소스와 경계를 강조한다.", "Sharpens shallow sources and edges."),
+            label(f"얕은 소스와 경계를 강조한다. {made_with('1vd')}", f"Sharpens shallow sources and edges. {made_with('1vd')}"),
             grid_figure(vd, grid.easting, grid.northing, label("1차 수직미분", "First vertical derivative"), "nT/m"), "5.")
 
         progress.report("격자 신뢰도", 0.7)
-        confidence = self._grid_confidence(grid)
+        # of the anomaly grid as gridded (the interpolation settings above)
+        grid = self._grid_for("anomaly", cell, settings["method"], settings.get("max_distance_m"),
+                              settings.get("along_line_smooth", True), settings.get("along_line_smooth_wavelength_m"))
+        confidence = self._apply_display_boundary(self._grid_confidence(grid, settings.get("max_distance_m")), grid)
         add("confidence", label("격자 신뢰도", "Grid confidence"),
             label("1 = 측점 바로 위, 0 = 보간에만 의존. 위 지도들을 어디까지 믿을지의 기준.", "1 = on a reading, 0 = interpolation only."),
             grid_figure(confidence, grid.easting, grid.northing, label("격자 신뢰도", "Grid confidence"), "0-1", cmap="RdYlGn", symmetric=False, vmin=0.0, vmax=1.0), "5.")

@@ -1,6 +1,6 @@
 import { useApp } from "../../AppContext";
 import { resultName } from "../../lib/resultLabels";
-import { Field, bodyStyle, buttonStyle, inputStyle, sectionStyle, summaryStyle } from "./shared";
+import { Field, PendingSettingsNote, bodyStyle, buttonStyle, inputStyle, sectionStyle, summaryStyle } from "./shared";
 
 // Workflow step 9: gridding - method, cell size, colours and shading, the
 // display boundary, the confidence layer.
@@ -8,11 +8,11 @@ import { Field, bodyStyle, buttonStyle, inputStyle, sectionStyle, summaryStyle }
 export default function GriddingSection() {
   const {
     alongLineSmooth, alongLineSmoothWavelength, autoBoundaryBusy, autoBoundaryInfo,
-    boundaryBufferM, boundaryFilename, boundaryMode, boundaryPolygon, confidenceLoading, confidenceOverlay,
+    boundaryBufferM, boundaryFilename, boundaryManual, boundaryMode, boundaryPolygon, confidenceLoading, confidenceOverlay,
     contourInterval, contourNLevels, gridCellSize, gridMaxDistance, gridMethod, gridOpacity, gridding,
     handleAutoBoundary, handleClearBoundary, handleExportBoundary, handleExportBoundaryGis, handleGrid,
     handleGridConfidence, handleImportBoundaryFile, handleToggleBoundaryMode, hillshade, hillshadeAltitude,
-    hillshadeAzimuth, hillshadeExaggeration, inspectMode, overlay, processSummary, setAlongLineSmooth,
+    hillshadeAzimuth, hillshadeExaggeration, inspectMode, overlay, pendingSettingChanges, processSummary, setAlongLineSmooth,
     setAlongLineSmoothWavelength, setBoundaryBufferM, setBoundaryFilename, setContourInterval,
     setContourNLevels, setGridCellSize, setGridMaxDistance, setGridMethod, setGridOpacity, setHillshade,
     setHillshadeAltitude, setHillshadeAzimuth, setHillshadeExaggeration, setShowConfidenceOverlay,
@@ -95,7 +95,16 @@ export default function GriddingSection() {
               </button>
             )}
           </div>
-          {autoBoundaryInfo && !autoBoundaryInfo.failed && (
+          {boundaryManual && (
+            // the user's own boundary: say that processing keeps it, and how to go back
+            <div data-testid="boundary-manual" style={{ fontSize: 11, color: "#4a3d28", background: "#f7f2e6", border: "1px solid #e6dac0", borderRadius: 6, padding: "5px 8px", marginBottom: 6 }}>
+              {boundaryPolygon
+                ? "직접 지정한 경계입니다 (그리거나 파일에서 불러옴). 자료 처리를 다시 실행해도 이 경계를 그대로 씁니다."
+                : "경계를 직접 지웠습니다. 자료 처리를 다시 실행해도 자동 경계를 만들지 않습니다."}
+              {" "}자동 경계로 돌아가려면 위의 경계 생성 버튼을 누르세요.
+            </div>
+          )}
+          {autoBoundaryInfo && !autoBoundaryInfo.failed && !autoBoundaryInfo.kept_manual && !boundaryManual && (
             <div style={{ fontSize: 11, color: "#6b5c42", marginBottom: 6 }}>
               자동 경계 적용됨: 버퍼 {autoBoundaryInfo.buffer_m}m
               {autoBoundaryInfo.buffer_auto ? " (측선 간격 자동)" : ""}, 면적 {autoBoundaryInfo.area_km2}km²
@@ -261,6 +270,7 @@ export default function GriddingSection() {
         <button style={buttonStyle} disabled={gridding || !processSummary} onClick={() => handleGrid()}>
           {gridding ? "그리딩 중..." : "그리드 생성"}
         </button>
+        <PendingSettingsNote changes={pendingSettingChanges} />
         <button
           style={{
             ...buttonStyle,

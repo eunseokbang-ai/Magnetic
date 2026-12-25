@@ -285,6 +285,47 @@ def test_auto_boundary_can_be_turned_off_to_keep_a_hand_drawn_one():
     assert summary["auto_boundary"] is None
 
 
+def test_a_boundary_the_user_set_survives_reprocessing():
+    """A hand-drawn or imported boundary used to be replaced by the automatic
+    one on every processing run, with nothing on screen to turn that off.
+    The user's boundary - or their having taken it off - now stays until an
+    automatic one is asked for; new flights start over."""
+    client, project_id, summary = _processed_project()
+    assert summary["display_boundary_manual"] is False
+    body = {"line_params": {}, "diurnal_params": {}, "heading_correction": {}}
+    drawn = [[46.5, 106.27], [46.52, 106.27], [46.52, 106.29], [46.5, 106.29]]
+
+    r = client.post(f"/api/projects/{project_id}/display-boundary", json={"polygon": drawn}).json()
+    assert r["display_boundary_manual"] is True
+    again = client.post(f"/api/projects/{project_id}/process", json=body).json()
+    assert again["display_boundary_polygon"] == drawn and again["display_boundary_manual"] is True
+    assert again["auto_boundary"] == {"kept_manual": True, "has_boundary": True}
+
+    # taken off by hand: it stays off
+    client.post(f"/api/projects/{project_id}/display-boundary", json={"polygon": None})
+    again = client.post(f"/api/projects/{project_id}/process", json=body).json()
+    assert again["display_boundary_polygon"] is None and again["auto_boundary"] == {"kept_manual": True, "has_boundary": False}
+
+    # saved and reopened, it is still the user's own
+    blob = client.get(f"/api/projects/{project_id}/save").content
+    target = client.post("/api/projects").json()["project_id"]
+    assert client.post(f"/api/projects/{target}/load", files={"file": ("p.zip", io.BytesIO(blob), "application/zip")}).status_code == 200
+    assert project_store.get(target).display_boundary_manual is True and project_store.get(target).display_boundary_polygon is None
+
+    # asking for the automatic one hands it back to processing
+    auto = client.post(f"/api/projects/{project_id}/display-boundary/auto", json={"buffer_m": None}).json()
+    assert auto["display_boundary_manual"] is False and auto["display_boundary_polygon"]
+    again = client.post(f"/api/projects/{project_id}/process", json=body).json()
+    assert again["display_boundary_manual"] is False and again["auto_boundary"]["buffer_auto"] is True
+
+    # new flights: the boundary of the survey before them does not carry over
+    client.post(f"/api/projects/{project_id}/display-boundary", json={"polygon": drawn})
+    with open(DRONE_CSV, "rb") as f:
+        client.post(f"/api/projects/{project_id}/upload/drone", files={"files": ("f.csv", f, "text/csv")})
+    project = project_store.get(project_id)
+    assert project.display_boundary_polygon is None and project.display_boundary_manual is False
+
+
 def test_regenerating_with_a_bigger_buffer_grows_the_boundary():
     client, project_id, _summary = _processed_project()
 

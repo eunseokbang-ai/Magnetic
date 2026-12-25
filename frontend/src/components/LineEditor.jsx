@@ -85,6 +85,7 @@ export default function LineEditor({
   onToggleSmoothDrawMode,
   smoothing,
   nSmoothedActions,
+  nSmoothedPoints = 0,
   onUndoSmoothing,
   removalMethod,
   setRemovalMethod,
@@ -125,7 +126,7 @@ export default function LineEditor({
       </label>
       <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
         <input type="checkbox" checked={showPointsOverGrid} onChange={(e) => onToggleShowPointsOverGrid(e.target.checked)} />
-        <span title="측선 점은 그리드 이미지 '위에' 그려집니다. 그리드는 배경지도 위에 반투명하게 깔리는데 점은 그렇지 않기 때문에, 값이 똑같아도 점이 항상 더 진하게 보입니다. 즉 자료에 아무 문제가 없어도 측선마다 색 띠가 생깁니다 - 이걸 줄무늬(레벨 오차)로 오해하지 마세요. 자력값을 읽을 때는 이 옵션을 끄고 그리드만 보세요. 이 표시는 '어디를 실제로 비행했는지' 확인용입니다.">
+        <span title="측선 점은 그리드 이미지 '위에' 그려집니다. 그리드는 배경지도 위에 반투명하게 깔리는데 점은 그렇지 않기 때문에, 값이 똑같아도 점이 항상 더 진하게 보입니다. 즉 자료에 아무 문제가 없어도 측선마다 색 띠가 생깁니다 - 이걸 줄무늬(레벨 오차)로 오해하지 마세요. 자력값을 읽을 때는 이 옵션을 끄고 그리드만 보세요. 이 표시는 '어디를 실제로 비행했는지' 확인용입니다. 파생 그리드(AS · 틸트 등)나 역산 단면, 배경을 제거한 그리드 위에서는 측점 값이 지도의 물리량과 달라 색을 입히지 않고 한 가지 색(위치만)으로 그립니다.">
           그리드 위에 측선 점 표시 — 비행 경로 확인용 (켜면 측선이 실제보다 진하게 보입니다) ⓘ
         </span>
       </label>
@@ -366,7 +367,11 @@ export default function LineEditor({
           {(onUndoSmoothing || onResetAllSmoothing) && (
             <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
               <span style={{ color: "#8a7a5c" }}>
-                {nSmoothedActions > 0 ? `스무딩 적용 ${nSmoothedActions}회` : "적용된 스무딩 없음"}
+                {nSmoothedActions > 0
+                  ? `스무딩 적용 ${nSmoothedActions}회${nSmoothedPoints > 0 ? ` (측점 ${nSmoothedPoints}개)` : ""}`
+                  : nSmoothedPoints > 0
+                    ? `이전에 적용한 스무딩: 측점 ${nSmoothedPoints}개`
+                    : "적용된 스무딩 없음"}
               </span>
               <button
                 onClick={onUndoSmoothing}
@@ -387,17 +392,17 @@ export default function LineEditor({
               </button>
               <button
                 onClick={onResetAllSmoothing}
-                disabled={smoothing || !nSmoothedActions}
+                disabled={smoothing || !(nSmoothedActions || nSmoothedPoints)}
                 style={{
                   padding: "4px 8px",
                   fontSize: 12,
                   borderRadius: 6,
                   border: "1px solid #ddd0b2",
                   background: "white",
-                  cursor: nSmoothedActions ? "pointer" : "default",
-                  opacity: nSmoothedActions && !smoothing ? 1 : 0.5,
+                  cursor: nSmoothedActions || nSmoothedPoints ? "pointer" : "default",
+                  opacity: (nSmoothedActions || nSmoothedPoints) && !smoothing ? 1 : 0.5,
                 }}
-                title="지금까지 적용한 스무딩을 모두 취소하고 원본 값으로 되돌립니다"
+                title="지금까지 적용한 스무딩을 모두 취소하고 원본 값으로 되돌립니다 (저장한 프로젝트를 다시 열었을 때 남아 있는 스무딩 포함)"
               >
                 전체 되돌리기
               </button>

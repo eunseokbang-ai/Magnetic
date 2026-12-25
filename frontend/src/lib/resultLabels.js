@@ -29,7 +29,7 @@ export const RESULT_INFO = {
   dxy: { name: "dXY", unit: "nT/m²" },
   dxz: { name: "dXZ", unit: "nT/m²" },
   dyz: { name: "dYZ", unit: "nT/m²" },
-  upward_continuation: { name: "상방연속", unit: "nT" },
+  upward_continuation: { name: "상향연속", unit: "nT" },
   detrend: { name: "추세면제거", unit: "nT" },
   microlevel: { name: "마이크로레벨링", unit: "nT" },
 };
@@ -54,6 +54,19 @@ export function resultName(kind) {
 export function shownResultKind({ overlay, activeTransform, valueField }) {
   if (overlay && activeTransform && activeTransform !== "none") return activeTransform;
   return valueField;
+}
+
+// Whether the survey points drawn over the grid image can be coloured on
+// the image's own scale. Only when the image is the points' own quantity:
+// over AS, a tilt angle or a susceptibility slice the points still carry
+// nT of anomaly, and over a grid with its background removed they sit a
+// level or a trend away from it - on that scale they would saturate or
+// mean nothing. They are then drawn in one colour, as positions.
+export function pointsShareOverlayScale(kind, overlay) {
+  if (!overlay) return true;
+  if (kind !== "anomaly" && kind !== "tmi") return false;
+  const removal = overlay.regional_removal?.method;
+  return !removal || removal === "none";
 }
 
 // The legend's title, without the unit (the legend adds it).

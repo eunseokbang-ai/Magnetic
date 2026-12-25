@@ -101,12 +101,15 @@ export const DEFAULT_STRUCTURE_SCAN_PARAMS = {
 export const DEFAULT_ANOMALY_CANDIDATE_PARAMS = {
   field: "as",
   n_candidates: 10,
-  cell_size_m: 5.0,
+  cell_size_m: 5.0, // the server's default too (models.AnomalyCandidateRequest)
   max_radius_m: 60.0,
 };
 
 export const DEFAULT_TRANSFORM_EXTRA_PARAMS = {
-  continuation_height_m: 20.0,
+  // null = the server's own default, two grid cells (project_grids.py).
+  // It used to be a fixed 20 m here, which matched the server only on a
+  // 10 m grid: on a 1 m target grid the same button continued 20 cells up.
+  continuation_height_m: null,
   trend_order: 1,
   microlevel_strength: 0.8,
   microlevel_angle_tolerance_deg: 15.0,
