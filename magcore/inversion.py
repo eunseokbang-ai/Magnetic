@@ -733,6 +733,20 @@ def interpretable_susceptibility(result: InversionResult, fill: float = np.nan) 
     return np.where(interpretable_cells(result.mesh), result.susceptibility.astype(float), fill)
 
 
+def near_surface_susceptibility(result: InversionResult) -> np.ndarray:
+    """One map of the model just under the ground: in every column the
+    first interpretable cell from the top (NaN where the column has
+    none). Layer 0 alone is not that map once the mesh follows terrain -
+    it holds only the cells above the highest ground, so on the GaSaDo
+    survey (ground 0-101 m, 61x51x16 mesh) it had a single cell and the
+    report figure came out empty. On flat ground this is layer 0."""
+    chi = interpretable_susceptibility(result)
+    finite = np.isfinite(chi)
+    first = finite.argmax(axis=2)
+    top = np.take_along_axis(chi, first[:, :, None], axis=2)[:, :, 0]
+    return np.where(finite.any(axis=2), top, np.nan)
+
+
 def padding_share(result: InversionResult) -> float | None:
     """The fraction of the model (susceptibility x volume) that sits in
     the padding, outside the data - how much of the fit rests on sources

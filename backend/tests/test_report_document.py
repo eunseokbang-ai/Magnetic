@@ -14,7 +14,8 @@ from PIL import Image
 
 from app.main import app
 from app.store import store
-from magcore.report_document import _blocks, _with_figures, grid_figure, to_html
+from magcore.inversion import near_surface_susceptibility
+from magcore.report_document import _blocks, _with_figures, grid_figure, split_at_gaps, to_html
 
 DRONE_CSV = "tests/fixtures/sample_drone_survey.csv"
 BASE_CSV = "tests/fixtures/sample_base_station.csv"
@@ -111,6 +112,52 @@ def test_the_project_draws_the_maps_it_can_support(project):
     # an inversion adds its own figure
     assert client.post(f"/api/projects/{pid}/inversion", json={"regularization_strength": 1.0}).status_code == 200
     assert [f["key"] for f in p.report_figures()][-1] == "inversion"
+
+
+def test_base_record_line_stops_at_a_gap_between_survey_days():
+    # two days of 1-minute samples, six days apart: one break, at the gap
+    x = np.concatenate([np.arange(0, 3, 1 / 60), np.arange(168, 171, 1 / 60)])
+    y = np.arange(len(x), dtype=float)
+    xs, ys = split_at_gaps(x, y)
+    assert len(xs) == len(x) + 1 and int(np.isnan(xs).sum()) == 1 and int(np.isnan(ys).sum()) == 1
+    assert np.isnan(xs[180]) and xs[179] == pytest.approx(3 - 1 / 60) and xs[181] == 168
+    # an evenly sampled record is left as it is
+    even = np.arange(0, 3, 1 / 60)
+    assert len(split_at_gaps(even, even)[0]) == len(even)
+
+
+def test_inversion_figure_follows_the_ground_not_layer_zero():
+    class Mesh:
+        pass
+
+    class Result:
+        pass
+
+    # 2 x 2 columns, 3 layers; the ground is one layer lower in column (0, 1)
+    # and column (1, 1) has no data above it
+    active = np.ones((2, 2, 3), dtype=bool)
+    active[0, 1, 0] = False
+    support = np.array([[True, True], [True, False]])
+    mesh = Mesh()
+    mesh.active, mesh.data_support = active, support
+    result = Result()
+    result.mesh = mesh
+    result.susceptibility = np.arange(12, dtype=float).reshape(2, 2, 3)
+    import magcore.inversion as inv
+    cells = inv.interpretable_cells(mesh)
+    assert cells.shape == (2, 2, 3)
+    top = near_surface_susceptibility(result)
+    assert top[0, 0] == 0.0 and top[0, 1] == 4.0 and top[1, 0] == 6.0 and np.isnan(top[1, 1])
+
+
+def test_report_settings_dump_is_an_appendix_not_the_second_section(project):
+    client, pid = project
+    md = client.get(f"/api/projects/{pid}/report").text
+    appendix = md.index("## 부록. 처리 파라미터 전체 (JSON)")
+    # the JSON comes after every result section, and section 2 only points to it
+    assert appendix > md.index("## 5. 자력값 통계") > md.index("## 3. 적용된 보정") > md.index("## 2. 처리 파라미터")
+    assert "```json" not in md[:appendix] and "```json" in md[appendix:]
+    assert '"filter_method"' in md[appendix:]
 
 
 def test_word_report_has_the_text_and_every_figure(project):

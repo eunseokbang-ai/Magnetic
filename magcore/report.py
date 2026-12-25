@@ -61,13 +61,14 @@ def generate_report_markdown(
         lines.append("_자료 처리가 아직 실행되지 않았습니다._")
         return "\n".join(lines) + "\n"
 
+    # The settings as JSON run to about 190 lines - two screens between the
+    # survey summary and the first result when they sat here. A reader wants
+    # what was applied (section 3); the full settings are for rerunning the
+    # processing, so they go to the end as an appendix.
     lines.append("## 2. 처리 파라미터")
     lines.append("")
-    lines.append("```json")
-    import json
-
-    lines.append(json.dumps(last_params or {}, ensure_ascii=False, indent=2))
-    lines.append("```")
+    lines.append("- 실제로 적용된 보정과 그 값은 아래 **3. 적용된 보정**에 있습니다.")
+    lines.append("- 같은 처리를 다시 하는 데 필요한 설정 전체는 보고서 끝의 **부록. 처리 파라미터 전체 (JSON)**에 있습니다.")
     lines.append("")
 
     lines.append("## 3. 적용된 보정")
@@ -399,5 +400,14 @@ def generate_report_markdown(
             threshold_str = "-" if threshold is None else (f"{_fmt(threshold)}{c['unit']}" if isinstance(threshold, float) else str(threshold))
             lines.append(f"| {c['name']} | {value_str} | {threshold_str} | {status_label.get(c['status'], c['status'])} | {c['detail']} |")
         lines.append("")
+
+    import json
+
+    lines.append("## 부록. 처리 파라미터 전체 (JSON)")
+    lines.append("")
+    lines.append("```json")
+    lines.append(json.dumps(last_params or {}, ensure_ascii=False, indent=2))
+    lines.append("```")
+    lines.append("")
 
     return "\n".join(lines) + "\n"

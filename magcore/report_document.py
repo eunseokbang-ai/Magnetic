@@ -134,12 +134,35 @@ def lines_figure(x: np.ndarray, y: np.ndarray, values: np.ndarray, kept: np.ndar
         return _png(fig)
 
 
+GAP_FACTOR = 5.0
+
+
+def split_at_gaps(xs: np.ndarray, ys: np.ndarray, factor: float = GAP_FACTOR) -> tuple[np.ndarray, np.ndarray]:
+    """The series with a NaN put in wherever two samples are more than
+    `factor` sampling intervals apart, so a plotted line stops at the gap
+    instead of crossing it. A base record of separate survey days (GaSaDo:
+    11-03, then 11-10 to 11-12) was drawn with a straight line across the
+    six days between them, which reads as a recorded trend."""
+    xs = np.asarray(xs, dtype=float)
+    ys = np.asarray(ys, dtype=float)
+    if len(xs) < 3:
+        return xs, ys
+    dx = np.diff(xs)
+    positive = dx[dx > 0]
+    if not len(positive):
+        return xs, ys
+    cut = np.where(dx > factor * float(np.median(positive)))[0] + 1
+    return np.insert(xs, cut, np.nan), np.insert(ys, cut, np.nan)
+
+
 def series_figure(series: list[tuple[str, np.ndarray, np.ndarray]], title: str, xlabel: str, ylabel: str) -> bytes:
-    """Lines against a shared x axis (the base station record)."""
+    """Lines against a shared x axis (the base station record); a line
+    breaks where the record has a gap (split_at_gaps)."""
     with matplotlib.rc_context(_rc()):
         fig = Figure(figsize=(7.0, 2.8))
         ax = fig.add_subplot(111)
         for name, xs, ys in series:
+            xs, ys = split_at_gaps(xs, ys)
             ax.plot(xs, ys, linewidth=0.8, label=name)
         ax.set_title(title, fontsize=11)
         ax.set_xlabel(xlabel)

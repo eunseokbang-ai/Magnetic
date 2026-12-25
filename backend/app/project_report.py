@@ -11,7 +11,7 @@ from magcore import progress
 from magcore.report_document import grid_figure, label, lines_figure, series_figure, to_docx, to_html, to_pdf
 from magcore.transforms import analytic_signal, reduction_to_pole, vertical_derivative
 
-from magcore.inversion import interpretable_susceptibility
+from magcore.inversion import near_surface_susceptibility
 
 from .models import DEFAULT_GRID_METHOD
 from .project_common import ProjectError, _as_job
@@ -103,15 +103,17 @@ class ReportMixin:
             chi = result.susceptibility
             # only cells with data above them, as on screen (the padding
             # ring outside the survey is solved but is not a result)
-            top = interpretable_susceptibility(result)[:, :, 0] if chi.ndim == 3 else None
+            # the first cell under the ground in each column: layer 0 alone
+            # is nearly empty when the mesh follows terrain
+            top = near_surface_susceptibility(result) if chi.ndim == 3 else None
             stale = self.is_stale("inversion_result")
             if top is not None and np.isfinite(top).any():
-                add("inversion", label("역산 자화율 (최상부 층)", "Inverted susceptibility (top layer)"),
-                    label("유도자화만 가정한 역산이다(보고서의 잔류자화 확인 참조)."
+                add("inversion", label("역산 자화율 (지표 바로 아래 칸)", "Inverted susceptibility (first cell below ground)"),
+                    label("측점 아래 각 지점에서 지표 바로 아래 칸의 값. 유도자화만 가정한 역산이다(보고서의 잔류자화 확인 참조)."
                           + (" 주의: 이 역산은 측점 자료를 마지막으로 바꾸기 전에 계산한 것이다 - 현재 자료로 다시 실행해야 한다." if stale else ""),
-                          "Induced magnetization assumed."
+                          "The first model cell below the ground at each place. Induced magnetization assumed."
                           + (" Note: computed before the readings were last changed; rerun on the current data." if stale else "")),
-                    grid_figure(top, result.mesh.x_centers, result.mesh.y_centers, label("역산 자화율 (최상부 층)", "Inverted susceptibility (top layer)"),
+                    grid_figure(top, result.mesh.x_centers, result.mesh.y_centers, label("역산 자화율 (지표 바로 아래 칸)", "Inverted susceptibility (first cell below ground)"),
                                 "SI", cmap="viridis", symmetric=False), "7.")
         return figures
 
