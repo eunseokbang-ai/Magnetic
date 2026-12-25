@@ -197,9 +197,14 @@ def generate_report_markdown(
             offenders = ", ".join(
                 f"파일#{f['source_file_index']} ({_fmt(f['deviation_nt'])} nT)" for f in flc["files"] if f["flagged"]
             )
-            lines.append(f"- ⚠ **파일(타일) 간 레벨 불일치**: {offenders} - 베이스 위치 변경 등 확인 필요")
+            lines.append(f"- ⚠ **파일 간 레벨 불일치** (같은 곳을 겹쳐 난 구간에서 비교): {offenders} - 베이스 위치 변경 등 확인 필요")
+        elif flc.get("n_compared", flc.get("n_files")) == 0:
+            lines.append(f"- 파일 간 레벨 불일치: 비교 불가 ({flc.get('n_files')}개 파일 중 같은 곳을 겹쳐 난 파일이 없음)")
         else:
-            lines.append(f"- 파일(타일) 간 레벨 불일치: 없음 ({flc.get('n_files')}개 파일 비교)")
+            lines.append(
+                f"- 파일 간 레벨 불일치: 없음 ({flc.get('n_files')}개 파일 중 같은 곳을 겹쳐 난 "
+                f"{flc.get('n_compared', flc.get('n_files'))}개를 겹친 구간에서 비교)"
+            )
     lines.append("")
 
     lines.append("## 4. 측선 판별 결과")

@@ -253,6 +253,11 @@ def test_qc_certificate_fails_criteria_that_exceed_threshold():
     result = evaluate_qc_certificate(process_summary, None, max_excluded_pct=30.0)
     assert result["overall_status"] == "fail"
     assert result["n_fail"] >= 4
+    # files that share no ground cannot be judged against each other: not a pass, not a fail
+    process_summary["file_level_check"] = {"available": True, "flagged_any": False, "n_files": 41, "n_compared": 0, "flag_threshold_nt": 1.0}
+    unjudged = {c["name"]: c for c in evaluate_qc_certificate(process_summary, None)["criteria"]}["파일간 DC 레벨 오프셋"]
+    assert unjudged["status"] == "not_evaluated" and "41개" in unjudged["detail"]
+    process_summary["file_level_check"] = {"available": True, "flagged_any": True, "n_files": 3, "flag_threshold_nt": 5.0}
     by_name = {c["name"]: c for c in result["criteria"]}
     assert by_name["자력 노이즈 수준 (4차 차분 RMS)"]["status"] == "fail"
     assert by_name["자동 제외 자료 비율"]["status"] == "fail"

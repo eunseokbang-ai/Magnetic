@@ -133,7 +133,20 @@ def evaluate_qc_certificate(
         criteria.append(_criterion("샘플링 간격 계약기준 초과 비율", "%", None, None, "샘플링 QC를 계산할 자료가 부족합니다."))
 
     file_level = process_summary.get("file_level_check") or {}
-    if file_level.get("available"):
+    # judged only between files flown over the same ground (store.py::
+    # _check_file_level_offsets); with no such pair there is nothing to judge
+    if file_level.get("available") and file_level.get("n_compared", file_level.get("n_files", 0)) == 0:
+        criteria.append(
+            {
+                "name": "파일간 DC 레벨 오프셋",
+                "unit": "",
+                "value": None,
+                "threshold": "이상 없음",
+                "status": "not_evaluated",
+                "detail": f"{file_level.get('n_files', 0)}개 파일 중 같은 곳을 겹쳐 난 파일이 없어 비교할 수 없습니다.",
+            }
+        )
+    elif file_level.get("available"):
         criteria.append(
             {
                 "name": "파일간 DC 레벨 오프셋",
@@ -141,7 +154,11 @@ def evaluate_qc_certificate(
                 "value": "이상 없음" if not file_level["flagged_any"] else "이상 감지됨",
                 "threshold": "이상 없음",
                 "status": "pass" if not file_level["flagged_any"] else "fail",
-                "detail": f"{file_level.get('n_files', 0)}개 파일 비교, 임계값 {file_level.get('flag_threshold_nt', 0):.2f}nT",
+                "detail": (
+                    f"{file_level.get('n_files', 0)}개 파일 중 같은 곳을 겹쳐 난 "
+                    f"{file_level.get('n_compared', file_level.get('n_files', 0))}개를 겹친 구간에서 비교, "
+                    f"임계값 {file_level.get('flag_threshold_nt', 0):.2f}nT"
+                ),
             }
         )
     else:

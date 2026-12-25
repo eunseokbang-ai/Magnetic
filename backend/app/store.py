@@ -158,6 +158,12 @@ def _sensor_pair_summary(df: pd.DataFrame, labels: list | None, used: str) -> di
     }
 
 
+# File-to-file level check (Project._check_file_level_offsets): the cell two
+# files must share to be compared there, and how many such cells a file
+# needs before its offset is judged (20 x 5 m = 100 m of track flown twice).
+FILE_LEVEL_CELL_M = 5.0
+FILE_LEVEL_MIN_CELLS = 20
+
 @dataclass
 class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMixin, GridMixin, InterpretationMixin, InversionMixin, PersistenceMixin):
     id: str
@@ -1018,14 +1024,30 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
 
     def _check_file_level_offsets(self, df: pd.DataFrame) -> dict:
         """Flags a DC level shift between separately-uploaded flight files
-        (e.g. flown on different days, or with the base station moved in
+        (flown on different days, or with the base station moved in
         between) - the UAV magnetics guidelines' most-cited cause of
-        artefacts when a survey is assembled from multiple files/tiles.
-        Only an approximate diagnostic (comparing each file's own median
-        final anomaly against the pooled median, not true crossover
-        misties), but it is a no-op (never modifies the data) so a false
-        positive on genuinely-overlapping-but-different geology just shows
-        an informational warning rather than any risk."""
+        artefacts when a survey is assembled from several files.
+
+        Files are compared only where they were flown over the same
+        ground: the survey is cut into FILE_LEVEL_CELL_M cells, and in
+        every cell that holds readings of two or more files a file's
+        median is set against the mean of the others'. A file's offset is
+        the median of those differences, and it is judged only when it
+        shares at least FILE_LEVEL_MIN_CELLS cells - about 100 m of track
+        flown twice. With less, the file is reported as not compared.
+
+        This replaced a comparison of each file's whole median against the
+        pooled median, which measured the geology under each file: on the
+        GaSaDo survey (41 flights over different blocks, anomaly std 65 nT)
+        all 41 files were flagged, by up to 58 nT, against a 1 nT threshold.
+        With the overlap rule 2 of the 41 are compared (the two flights
+        that re-flew the same lines, 124 shared cells) and differ by
+        +-0.26 nT; the other 39 share 0-2 cells, at the points where one
+        flight's line ends and the next one's begins. Those few cells are
+        why a minimum is needed: there the two files sit on either side of
+        each other along the line, so the local gradient reads as a level
+        (up to 8 nT on that survey). Takes 0.15 s for 454,021 readings.
+        Never modifies the data."""
         if "source_file_index" not in df.columns:
             return {"available": False}
         active = df["line_id"] >= 0
@@ -1034,7 +1056,6 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
         if n_files < 2:
             return {"available": False}
 
-        overall_median = float(kept["anomaly"].median())
         # Robust point-to-point noise estimate (MAD-based std of adjacent
         # differences within each file) as the yardstick for "how big an
         # offset would actually be suspicious" - scale-appropriate for
@@ -1050,23 +1071,49 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
         noise_std = float(1.4826 * np.median(np.abs(all_diffs - np.median(all_diffs)))) if all_diffs.size else 0.0
         flag_threshold_nt = max(3.0 * noise_std, 1.0)
 
+        offsets: dict = {}
+        if {"x", "y"}.issubset(kept.columns):
+            cells = pd.DataFrame(
+                {
+                    "cx": np.floor(kept["x"].to_numpy() / FILE_LEVEL_CELL_M).astype(np.int64),
+                    "cy": np.floor(kept["y"].to_numpy() / FILE_LEVEL_CELL_M).astype(np.int64),
+                    "f": kept["source_file_index"].to_numpy(),
+                    "v": kept["anomaly"].to_numpy(),
+                }
+            ).dropna(subset=["v"])
+            per_cell = cells.groupby(["cx", "cy", "f"], sort=False)["v"].median().reset_index()
+            shared = per_cell[per_cell.groupby(["cx", "cy"])["f"].transform("size") >= 2].copy()
+            if len(shared):
+                total = shared.groupby(["cx", "cy"])["v"].transform("sum")
+                count = shared.groupby(["cx", "cy"])["v"].transform("size")
+                shared["d"] = shared["v"] - (total - shared["v"]) / (count - 1)
+                offsets = shared.groupby("f")["d"].agg(["size", "median"]).to_dict("index")
+
         files_out = []
         for idx, group in kept.groupby("source_file_index"):
-            median_anomaly = float(group["anomaly"].median())
-            deviation = median_anomaly - overall_median
+            found = offsets.get(idx)
+            n_cells = int(found["size"]) if found else 0
+            compared = n_cells >= FILE_LEVEL_MIN_CELLS
+            deviation = float(found["median"]) if compared else None
             files_out.append(
                 {
                     "source_file_index": int(idx),
                     "n_points": int(len(group)),
-                    "median_anomaly_nt": median_anomaly,
+                    "median_anomaly_nt": float(group["anomaly"].median()),
+                    # against the other files, over the ground they share; None when not compared
                     "deviation_nt": deviation,
-                    "flagged": bool(abs(deviation) > flag_threshold_nt),
+                    "n_overlap_cells": n_cells,
+                    "compared": compared,
+                    "flagged": bool(compared and abs(deviation) > flag_threshold_nt),
                 }
             )
 
         return {
             "available": True,
             "n_files": int(n_files),
+            "n_compared": int(sum(f["compared"] for f in files_out)),
+            "overlap_cell_m": FILE_LEVEL_CELL_M,
+            "min_overlap_cells": FILE_LEVEL_MIN_CELLS,
             "flag_threshold_nt": flag_threshold_nt,
             "flagged_any": any(f["flagged"] for f in files_out),
             "files": files_out,

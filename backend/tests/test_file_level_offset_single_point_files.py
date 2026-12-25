@@ -28,7 +28,11 @@ def test_single_point_per_file_does_not_crash():
     assert result["available"] is True
 
 
-def test_mixed_single_and_multi_point_files_still_flags_the_outlier():
+def test_mixed_single_and_multi_point_files_are_not_judged_without_overlap():
+    """Files are compared where they were flown over the same ground. One
+    reading each, with no positions, shares none: every file is reported,
+    none is compared, none is flagged - a file's median standing apart from
+    the pooled one (here 10 against 50) is no longer taken for an offset."""
     df = pd.DataFrame(
         {
             "line_id": [0, 1, 1, 1, 2],
@@ -41,15 +45,12 @@ def test_mixed_single_and_multi_point_files_still_flags_the_outlier():
     result = project._check_file_level_offsets(df)
 
     assert result["available"] is True
-    assert result["flagged_any"] is True
-    flagged = {f["source_file_index"] for f in result["files"] if f["flagged"]}
-    # files 0 and 2 (single points near 10) sit far from the pooled median
-    # (dominated by file 1's cluster near 50) - the single-point diff-array
-    # fix must not prevent them from still being correctly flagged.
-    assert {0, 2} <= flagged
+    assert result["n_files"] == 3 and result["n_compared"] == 0
+    assert result["flagged_any"] is False
+    assert [f["median_anomaly_nt"] for f in result["files"]] == [10.0, 50.0, 10.5]
 
 
 if __name__ == "__main__":
     test_single_point_per_file_does_not_crash()
-    test_mixed_single_and_multi_point_files_still_flags_the_outlier()
+    test_mixed_single_and_multi_point_files_are_not_judged_without_overlap()
     print("ALL CHECKS PASSED")

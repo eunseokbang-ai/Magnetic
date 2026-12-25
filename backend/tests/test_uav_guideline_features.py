@@ -14,6 +14,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from app.models import (
     GridRequest,
@@ -30,7 +31,10 @@ M_PER_DEG_LAT = 111_320.0
 M_PER_DEG_LON = 111_320.0 * np.cos(np.radians(LAT0))
 
 
-def _make_project(n_lines=4, level_offset_on_last_file=0.0, two_files=False, tone_hz=None, tone_amp=0.0, sample_hz=10.0):
+def _make_project(n_lines=4, level_offset_on_last_file=0.0, two_files=False, tone_hz=None, tone_amp=0.0, sample_hz=10.0,
+                  second_file_reflies=False):
+    """`second_file_reflies` puts the second file's line 1 m beside the line
+    before it - the same ground flown again - instead of 50 m further on."""
     rows = []
     t = pd.Timestamp("2026-01-01T00:00:00")
     turn_gap = pd.Timedelta(seconds=30)
@@ -46,6 +50,8 @@ def _make_project(n_lines=4, level_offset_on_last_file=0.0, two_files=False, ton
                 value += tone_amp * np.sin(2 * np.pi * tone_hz * sample_i / sample_hz)
             # last line's file gets a DC offset to simulate a moved base station
             source_file_index = 1 if (two_files and line_idx == n_lines - 1) else 0
+            if source_file_index == 1 and second_file_reflies:
+                x0 = (n_lines - 2) * 50.0 + 1.0
             if source_file_index == 1:
                 value += level_offset_on_last_file
             rows.append(
@@ -98,23 +104,39 @@ def _base_params():
 
 
 def test_file_level_check_flags_injected_offset():
-    project = _make_project(n_lines=4, two_files=True, level_offset_on_last_file=20.0)
+    """Two files over the same line, one 20 nT higher: each differs from
+    the other by that much where they overlap."""
+    project = _make_project(n_lines=4, two_files=True, level_offset_on_last_file=20.0, second_file_reflies=True)
     project.run_pipeline(_base_params())
     info = project.file_level_info
     assert info["available"] is True
-    assert info["n_files"] == 2
+    assert info["n_files"] == 2 and info["n_compared"] == 2
     assert info["flagged_any"] is True
-    flagged = [f for f in info["files"] if f["flagged"]]
-    assert len(flagged) == 1
-    assert flagged[0]["source_file_index"] == 1
+    by_file = {f["source_file_index"]: f for f in info["files"]}
+    assert by_file[1]["flagged"] and by_file[1]["deviation_nt"] == pytest.approx(20.0, abs=2.0)
+    assert by_file[0]["deviation_nt"] == pytest.approx(-by_file[1]["deviation_nt"])
+    assert by_file[1]["n_overlap_cells"] >= info["min_overlap_cells"]
 
 
 def test_file_level_check_no_flag_without_offset():
-    project = _make_project(n_lines=4, two_files=True, level_offset_on_last_file=0.0)
+    project = _make_project(n_lines=4, two_files=True, level_offset_on_last_file=0.0, second_file_reflies=True)
     project.run_pipeline(_base_params())
     info = project.file_level_info
-    assert info["available"] is True
+    assert info["available"] is True and info["n_compared"] == 2
     assert info["flagged_any"] is False
+
+
+def test_file_level_check_does_not_judge_files_over_different_ground():
+    """A file flown over other ground has nothing to be compared with. Its
+    median differing from the rest is the geology under it (GaSaDo: all 41
+    flights were flagged that way), so it is reported as not compared - even
+    when, as here, a real 20 nT shift is hidden in it."""
+    project = _make_project(n_lines=4, two_files=True, level_offset_on_last_file=20.0)
+    project.run_pipeline(_base_params())
+    info = project.file_level_info
+    assert info["available"] is True and info["n_compared"] == 0
+    assert info["flagged_any"] is False
+    assert all(f["deviation_nt"] is None and not f["compared"] for f in info["files"])
 
 
 def test_file_level_check_unavailable_with_single_file():
@@ -231,6 +253,7 @@ def test_repeatability_upload_and_analyze_end_to_end():
 if __name__ == "__main__":
     test_file_level_check_flags_injected_offset()
     test_file_level_check_no_flag_without_offset()
+    test_file_level_check_does_not_judge_files_over_different_ground()
     test_file_level_check_unavailable_with_single_file()
     test_cell_size_guideline_warning_flags_too_coarse()
     test_cell_size_guideline_warning_absent_for_reasonable_size()

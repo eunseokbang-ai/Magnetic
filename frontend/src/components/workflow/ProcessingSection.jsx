@@ -523,7 +523,7 @@ export default function ProcessingSection() {
             )}
             {processSummary.file_level_check?.available && processSummary.file_level_check.flagged_any && (
               <div style={{ color: "#dc2626", marginTop: 4 }}>
-                ⚠ 파일(타일) 간 레벨 불일치 감지: 베이스 위치 변경 등을 확인하세요 (
+                ⚠ 파일 간 레벨 불일치 감지 — 같은 곳을 겹쳐 난 구간에서 다른 파일과 값이 다릅니다. 베이스 위치 변경 등을 확인하세요 (
                 {processSummary.file_level_check.files
                   .filter((f) => f.flagged)
                   .map((f) => `파일#${f.source_file_index} ${f.deviation_nt?.toFixed(1)}nT`)
