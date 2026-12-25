@@ -200,9 +200,20 @@ class GridMixin:
         place), since callers commonly pass in a grid_cache/transform_cache
         entry that must stay valid (boundary-free) for other callers/later
         boundary changes."""
+        easting_2d, northing_2d = np.meshgrid(grid.easting, grid.northing)
+        inside = self._inside_display_boundary(easting_2d.ravel(), northing_2d.ravel())
+        if inside is None:
+            return values
+        return np.where(inside.reshape(values.shape), values, np.nan)
+
+    def _inside_display_boundary(self, x, y) -> np.ndarray | None:
+        """Which of the points (projected x, y) lie inside the display
+        boundary; None when no boundary is set. The one test both the
+        grids and the things placed on them (Euler solutions) go through,
+        so a point is never shown where the map under it is not."""
         rings = boundary_rings(self.display_boundary_polygon)
         if not rings or self.utm_epsg is None:
-            return values
+            return None
         from shapely import contains_xy, unary_union
         from shapely.geometry import Polygon
 
@@ -216,9 +227,7 @@ class GridMixin:
         # A survey split into separate blocks keeps every block; a cell is
         # shown when it falls inside any of them.
         area = polygons[0] if len(polygons) == 1 else unary_union(polygons)
-        easting_2d, northing_2d = np.meshgrid(grid.easting, grid.northing)
-        inside = contains_xy(area, easting_2d.ravel(), northing_2d.ravel()).reshape(values.shape)
-        return np.where(inside, values, np.nan)
+        return contains_xy(area, np.asarray(x, dtype=float), np.asarray(y, dtype=float))
 
     def _boundary_margin(self, values: np.ndarray, grid: GridResult, req, with_outline: bool = True) -> tuple[np.ndarray, dict]:
         """Mark - or blank out - the band along the edge of the data where a
@@ -565,6 +574,11 @@ class GridMixin:
         )
 
     def _confidence_overlay(self, confidence: np.ndarray, grid: GridResult, colormap: str) -> dict:
+        # Shown only where the map it describes is shown. Without this the
+        # layer covered the whole convex hull - on the GaSaDo survey a band
+        # of low scores outside the dashed boundary, over cells the value
+        # map does not draw.
+        confidence = self._apply_display_boundary(confidence, grid)
         overlay = grid_to_png_overlay(
             confidence,
             grid.easting,
@@ -637,6 +651,8 @@ class GridMixin:
         confidence = derived_confidence(base, self._transform_components(req.transform, req, grid.cell_size_m))
         overlay = self._confidence_overlay(confidence, grid, req.colormap)
         overlay["transform"] = req.transform
+        # over the same cells as the layer itself (inside the display boundary)
+        base = self._apply_display_boundary(base, grid)
         base_finite = base[np.isfinite(base)]
         overlay["base_low_fraction"] = round(float(np.mean(base_finite < LOW_CONFIDENCE)), 4) if base_finite.size else None
         return overlay
@@ -1174,7 +1190,7 @@ _RESOLUTION_LIMITED_TRANSFORMS = frozenset({
 # Transforms whose FFT has to invent values outside the survey, and which
 # therefore benefit from the equivalent-source continuation (see
 # processing/continuation.py). Upward continuation is in here too - it is
-# an FFT filter like the rest - while "detrend" (a least-squares surface)
+# an FFT filter like the rest - while "detrend" (a robust-fit surface)
 # and "microlevel" (its own directional filter) are not.
 _CONTINUATION_TRANSFORMS = _RESOLUTION_LIMITED_TRANSFORMS | frozenset({"upward_continuation"})
 

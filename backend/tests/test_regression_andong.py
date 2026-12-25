@@ -170,5 +170,10 @@ def test_euler_deconvolution(andong):
     assert r.status_code == 200, r.text
     e = r.json()
     # window acceptance sits on thresholds, so a count is looser than a field statistic
-    assert e["n_solutions"] == pytest.approx(2034, rel=0.02)
-    assert float(np.median([s["depth_m"] for s in e["solutions"]])) == pytest.approx(63.18, rel=0.02)
+    # 2,030 windows pass; the 202 outside the display boundary are not kept
+    # (run_euler_deconvolution), which leaves 1,828. Those were the shallow
+    # ones along the rim of the grid: without them the median depth is
+    # 67.13 m (63.18 m when they were counted).
+    assert e["n_solutions"] + e["n_outside_boundary"] == pytest.approx(2030, rel=0.02)
+    assert e["n_solutions"] == pytest.approx(1828, rel=0.02)
+    assert float(np.median([s["depth_m"] for s in e["solutions"]])) == pytest.approx(67.13, rel=0.02)

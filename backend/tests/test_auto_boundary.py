@@ -246,6 +246,38 @@ def test_processing_applies_an_auto_boundary_by_default_and_it_clips_the_grid():
     assert 0 < clipped < unclipped, "the auto boundary must actually remove over-filled cells"
 
 
+def test_euler_solutions_and_confidence_stop_at_the_display_boundary():
+    """Whatever is placed on the map follows the boundary the map is cut
+    to: no Euler solution, and no confidence score, where the value map is
+    not drawn."""
+    client, project_id, _summary = _processed_project()
+    project = project_store.get(project_id)
+    euler = {"cell_size_m": 10.0, "structural_index": 1.0, "window_size_m": 100.0}
+    conf = {"value": "anomaly", "cell_size_m": 20.0, "method": "nearest"}
+
+    clipped = client.post(f"/api/projects/{project_id}/euler-deconvolution", json=euler).json()
+    conf_clipped = client.post(f"/api/projects/{project_id}/grid/confidence", json=conf).json()
+    from pyproj import Transformer
+    to_xy = Transformer.from_crs("EPSG:4326", f"EPSG:{project.utm_epsg}", always_xy=True)
+    x, y = to_xy.transform([s["lon"] for s in clipped["solutions"]], [s["lat"] for s in clipped["solutions"]])
+    assert clipped["n_solutions"] == len(clipped["solutions"]) > 0
+    assert project._inside_display_boundary(x, y).all()
+
+    client.post(f"/api/projects/{project_id}/display-boundary", json={"polygon": None})
+    free = client.post(f"/api/projects/{project_id}/euler-deconvolution", json=euler).json()
+    conf_free = client.post(f"/api/projects/{project_id}/grid/confidence", json=conf).json()
+    # with no boundary nothing is dropped, and the two runs differ by exactly what was
+    assert free["n_outside_boundary"] == 0
+    assert clipped["n_outside_boundary"] > 0
+    assert clipped["n_solutions"] + clipped["n_outside_boundary"] == free["n_solutions"]
+    # the confidence layer covers fewer cells once it is cut to the boundary
+    assert conf_clipped["low_fraction"] != conf_free["low_fraction"] or conf_clipped["stats"] != conf_free["stats"]
+    project.display_boundary_polygon = _summary["display_boundary_polygon"]
+    grid = project._grid_for("anomaly", 20.0, "nearest", None)
+    inside = int(np.isfinite(project._apply_display_boundary(project._grid_confidence(grid), grid)).sum())
+    assert 0 < inside < int(np.isfinite(project._grid_confidence(grid)).sum())
+
+
 def test_auto_boundary_can_be_turned_off_to_keep_a_hand_drawn_one():
     _client, _project_id, summary = _processed_project(auto_display_boundary=False)
 

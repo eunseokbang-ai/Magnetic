@@ -8,6 +8,7 @@ import "leaflet-imageoverlay-rotated";
 import { makeColorScale } from "../colormap";
 import { minMax } from "../arrayUtils";
 import { resultInfo, valueDigits } from "../lib/resultLabels";
+import { eulerDepthRange, eulerMarkerStyle } from "../lib/eulerDisplay.js";
 import pointCanvasLayer from "../leafletPointCanvasLayer";
 
 // Direct-to-canvas rendering (see leafletPointCanvasLayer.js) instead of one
@@ -426,8 +427,9 @@ function NorthArrow() {
   return null;
 }
 
-// Euler deconvolution solutions are sparse (tens to a few hundred points),
-// so plain circleMarkers (not the canvas point layer) are fine here.
+// Euler deconvolution solutions run from tens to a few thousand, so they
+// are drawn on a canvas, sized by their number, and coloured over the
+// 5-95% depth range (lib/eulerDisplay.js).
 function EulerLayer({ solutions }) {
   const map = useMap();
   const groupRef = useRef(null);
@@ -444,16 +446,17 @@ function EulerLayer({ solutions }) {
     group.clearLayers();
     const points = solutions || [];
     if (points.length === 0) return;
-    const depths = points.map((s) => s.depth_m);
-    const dmin = Math.min(...depths);
-    const dmax = Math.max(...depths);
+    const [dmin, dmax] = eulerDepthRange(points.map((s) => s.depth_m));
     const colorScale = makeColorScale("viridis", dmin, dmax);
+    const { radius, weight } = eulerMarkerStyle(points.length);
+    const renderer = L.canvas({ padding: 0.5 });
     for (const s of points) {
       const marker = L.circleMarker([s.lat, s.lon], {
-        radius: 5,
+        renderer,
+        radius,
         color: "#2c2418",
-        weight: 1,
-        fillColor: colorScale(s.depth_m),
+        weight,
+        fillColor: colorScale(Math.min(dmax, Math.max(dmin, s.depth_m))),
         fillOpacity: 0.85,
       });
       marker.bindTooltip(`깊이: ${s.depth_m.toFixed(1)} m<br/>불확실도: ±${s.uncertainty_m.toFixed(1)} m`, { sticky: true });

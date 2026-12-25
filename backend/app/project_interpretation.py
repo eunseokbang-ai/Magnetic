@@ -176,10 +176,26 @@ class InterpretationMixin:
             altitude_grid=altitude_grid,
             flight_agl_m=req.flight_agl_m,
         )
+        # Solutions outside the display boundary are dropped. The grid is
+        # filled out to the convex hull and ends there, and the windows that
+        # straddle that edge fit its step: on the GaSaDo survey 528 of 3,359
+        # solutions lay outside the boundary, drawn as a ring around the
+        # survey over ground no line crossed (Andong: 202 of 2,030, and
+        # the median depth of the rest is 67 m against 63 m with them).
+        n_outside = 0
+        if solutions:
+            to_xy = Transformer.from_crs("EPSG:4326", f"EPSG:{self.utm_epsg}", always_xy=True)
+            sx, sy = to_xy.transform([s.lon for s in solutions], [s.lat for s in solutions])
+            inside = self._inside_display_boundary(sx, sy)
+            if inside is not None:
+                n_outside = int((~inside).sum())
+                solutions = [s for s, keep in zip(solutions, inside) if keep]
         depths = [s.depth_m for s in solutions]
         confidence = self._euler_confidence(grid, solutions, req)
         summary = {
             "n_solutions": len(solutions),
+            # solved but not kept: outside the display boundary (see above)
+            "n_outside_boundary": n_outside,
             # the method assumes a level observation plane - said when the survey is not on one
             "altitude_warning": self._altitude_warning(),
             # how many solutions sit where the derivatives they were solved from rest on interpolation
