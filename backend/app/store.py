@@ -1232,6 +1232,9 @@ class Project(BlockLevelingMixin, SensorHeightMixin, ReportMixin, ObservatoryMix
             "height_normalization": self._height_normalization_summary(),
             "sensor_height": self._sensor_height_summary(),
             "n_manual_excluded": sum(1 for v in self.manual_overrides.values() if not v),
+            # readings replaced by manual smoothing: a reopened project has
+            # no undo history on screen, but the smoothing is still in force
+            "n_manual_smoothed": len(self.manual_smooth_point_ids),
             "stale_results": self.stale_results(),
             "edit_notices": list(self.edit_notices),
             "utm_epsg": self.utm_epsg,

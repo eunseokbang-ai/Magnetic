@@ -32,7 +32,8 @@ export default function MapArea() {
     showProspectivityOverlay, showProspectivityTargets, showTiltDepth, smoothDrawMode, smoothing,
     structureScanResult, structureScanShow, targetDetectionResult, tiltDepthResult, valueField, volumeData,
     volumeOpacity, volumeSlices, handleMapPointClick, handleRunAction, handleShowLineProfile, runActionBusy,
-    runSelectEnabled, selectedRun, selectedRunInfo, setSelectedRun,
+    runSelectEnabled, selectedRun, selectedRunInfo, setSelectedRun, mapFitNonce, regridNotice,
+    reprocessNotice, shownResult,
   } = useApp();
 
   // a click on a survey point selects its stretch of flight - unless
@@ -51,7 +52,7 @@ export default function MapArea() {
           🛠
         </button>
       </div>
-      {(processSummary?.stale_results?.length > 0 || processSummary?.edit_notices?.length > 0) && (
+      {(reprocessNotice || regridNotice || processSummary?.stale_results?.length > 0 || processSummary?.edit_notices?.length > 0) && (
         <div
           data-testid="data-notices"
           style={{
@@ -60,13 +61,16 @@ export default function MapArea() {
             color: "#7a4b00", boxShadow: "0 1px 4px rgba(0,0,0,0.25)",
           }}
         >
-          {processSummary.stale_results?.length > 0 && (
+          {/* what the screen itself knows is out of date: the processed values, the grid image */}
+          {reprocessNotice && <div>⚠ {reprocessNotice}</div>}
+          {regridNotice && <div>⚠ {regridNotice}</div>}
+          {processSummary?.stale_results?.length > 0 && (
             <div>
               ⚠ 측점 자료가 바뀐 뒤 다시 계산하지 않은 결과: <b>{processSummary.stale_results.map((r) => r.label).join(", ")}</b> — 지도·보고서에
               나오는 이 결과들은 바뀌기 전 자료로 계산한 것입니다. 다시 실행하세요.
             </div>
           )}
-          {(processSummary.edit_notices || []).map((note, i) => (
+          {(processSummary?.edit_notices || []).map((note, i) => (
             <div key={i}>ℹ {note}</div>
           ))}
         </div>
@@ -104,6 +108,8 @@ export default function MapArea() {
         prospectivityTargets={showProspectivityTargets ? prospectivityResult?.targets : null}
         prospectivityOverlay={showProspectivityOverlay ? prospectivityOverlay : null}
         onBoundsChange={handleMapBoundsChange}
+        overlayKind={shownResult}
+        fitKey={mapFitNonce}
         inspectMode={inspectMode}
         inspectPoints={inspectPoints}
         onInspectClick={handleInspectClick}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import * as api from "../api";
 import { minMax } from "../arrayUtils";
 import { DEFAULT_TRANSFORM_EXTRA_PARAMS } from "../appDefaults";
+import { legendTitle, resultInfo, shownResultKind } from "../lib/resultLabels";
 
 // 그리드와 파생 그리드의 계산·표시·내보내기, 색과 음영, 신뢰도 레이어, 표시 경계, 지점값 확인.
 //
@@ -10,7 +11,7 @@ import { DEFAULT_TRANSFORM_EXTRA_PARAMS } from "../appDefaults";
 // it returned and returns everything it declares.
 export default function useGridDisplay(app) {
   const {
-    handleError, points, processSummary, projectId, setError, setFlyToTarget, valueField,
+    handleError, points, processSummary, projectId, setError, setFlyToTarget, setRegridNotice, valueField,
   } = app;
 
   const [gridCellSize, setGridCellSize] = useState(10.0);
@@ -103,6 +104,7 @@ export default function useGridDisplay(app) {
       setOverlay(resp);
       setActiveTransform("none");
       setConfidenceOverlay(null);
+      setRegridNotice(null);
     } catch (e) {
       handleError(e);
     } finally {
@@ -110,15 +112,26 @@ export default function useGridDisplay(app) {
     }
   };
 
+  // An inversion depth slice is not a derived grid: the grid, transform
+  // and confidence requests do not take it (the server answers 422).
+  // `sliceShown` is a slice on the map; `gridTransform` is what those
+  // requests are made for - the derived grid chosen, or the plain grid
+  // when the last thing shown was a slice. `currentResult` names the two
+  // together, for the buttons that act on "the current result".
+  const sliceShown = !!overlay && activeTransform === "inversion_slice";
+  const gridTransform = activeTransform === "inversion_slice" ? "none" : activeTransform;
+  const currentResult = sliceShown ? "inversion_slice" : gridTransform;
+
   const handleGridConfidence = async () => {
+    if (sliceShown) return;                 // no confidence layer exists for a slice; the button is off
     try {
       setError(null);
       setConfidenceLoading(true);
       // for the layer that is on the map: a derived grid has its own, carried through the transform
-      const derived = activeTransform && activeTransform !== "none";
+      const derived = gridTransform && gridTransform !== "none";
       const resp = derived
         ? await api.getTransformConfidence(projectId, {
-            transform: activeTransform,
+            transform: gridTransform,
             value: valueField,
             cell_size_m: gridCellSize,
             method: gridMethod,
@@ -174,10 +187,13 @@ export default function useGridDisplay(app) {
   // user happens to regenerate the grid/transform themselves.
   const refreshCurrentOverlay = async () => {
     if (!overlay) return;
-    if (activeTransform === "none") {
+    // a depth slice is cut from the inversion mesh, not from the grid: the
+    // display boundary does not change it, so it stays as it is
+    if (sliceShown) return;
+    if (gridTransform === "none") {
       await handleGrid();
     } else {
-      await handleTransform(activeTransform);
+      await handleTransform(gridTransform);
     }
   };
 
@@ -336,6 +352,9 @@ export default function useGridDisplay(app) {
       });
       setOverlay(resp);
       setActiveTransform(name);
+      // the confidence layer on the map belonged to the result before this one
+      setConfidenceOverlay(null);
+      setRegridNotice(null);
     } catch (e) {
       handleError(e);
     } finally {
@@ -347,6 +366,13 @@ export default function useGridDisplay(app) {
     try {
       setError(null);
       setExportingGeotiff(true);
+      if (sliceShown) {
+        // the slice has its own export: the values of the layer and
+        // threshold on the map (it has no colored variant)
+        const req = overlay.slice_request || { layer_index: overlay.layer_index };
+        await api.exportInversionSliceGeotiff(projectId, req, `inversion_slice_layer${req.layer_index}.tif`);
+        return;
+      }
       const base = {
         value: valueField,
         cell_size_m: gridCellSize,
@@ -366,13 +392,13 @@ export default function useGridDisplay(app) {
         ...transformExtraParams,
       };
       const suffix = exportGeotiffColored ? "_colored" : "";
-      if (activeTransform === "none") {
+      if (gridTransform === "none") {
         await api.exportGridGeotiff(projectId, base, `${valueField}_${gridCellSize}m${suffix}.tif`);
       } else {
         await api.exportTransformGeotiff(
           projectId,
-          { ...base, transform: activeTransform },
-          `${activeTransform}_${gridCellSize}m${suffix}.tif`
+          { ...base, transform: gridTransform },
+          `${gridTransform}_${gridCellSize}m${suffix}.tif`
         );
       }
     } catch (e) {
@@ -382,7 +408,16 @@ export default function useGridDisplay(app) {
     }
   };
 
+  // XYZ, GRD and GeoPackage exist for grids only. The buttons are off while
+  // a slice is shown; this is for any other way in.
+  const sliceExportUnavailable = () => {
+    if (!sliceShown) return false;
+    setError("역산 단면은 GeoTIFF로만 저장할 수 있습니다. 전체 모델은 3차원 역산의 내보내기를 쓰세요.");
+    return true;
+  };
+
   const handleExportXyz = async () => {
+    if (sliceExportUnavailable()) return;
     try {
       setError(null);
       setExportingXyz(true);
@@ -395,10 +430,10 @@ export default function useGridDisplay(app) {
         along_line_smooth_wavelength_m: alongLineSmoothWavelength,
         ...transformExtraParams,
       };
-      if (activeTransform === "none") {
+      if (gridTransform === "none") {
         await api.exportGridXyz(projectId, base, `${valueField}_${gridCellSize}m.xyz`);
       } else {
-        await api.exportTransformXyz(projectId, { ...base, transform: activeTransform }, `${activeTransform}_${gridCellSize}m.xyz`);
+        await api.exportTransformXyz(projectId, { ...base, transform: gridTransform }, `${gridTransform}_${gridCellSize}m.xyz`);
       }
     } catch (e) {
       handleError(e);
@@ -408,6 +443,7 @@ export default function useGridDisplay(app) {
   };
 
   const handleExportGrd = async () => {
+    if (sliceExportUnavailable()) return;
     try {
       setError(null);
       setExportingGrd(true);
@@ -420,10 +456,10 @@ export default function useGridDisplay(app) {
         along_line_smooth_wavelength_m: alongLineSmoothWavelength,
         ...transformExtraParams,
       };
-      if (activeTransform === "none") {
+      if (gridTransform === "none") {
         await api.exportGridGrd(projectId, base, `${valueField}_${gridCellSize}m.grd`);
       } else {
-        await api.exportTransformGrd(projectId, { ...base, transform: activeTransform }, `${activeTransform}_${gridCellSize}m.grd`);
+        await api.exportTransformGrd(projectId, { ...base, transform: gridTransform }, `${gridTransform}_${gridCellSize}m.grd`);
       }
     } catch (e) {
       handleError(e);
@@ -449,6 +485,7 @@ export default function useGridDisplay(app) {
   };
 
   const handleExportGpkg = async () => {
+    if (sliceExportUnavailable()) return;
     try {
       setError(null);
       const base = {
@@ -460,10 +497,10 @@ export default function useGridDisplay(app) {
         along_line_smooth_wavelength_m: alongLineSmoothWavelength,
         ...transformExtraParams,
       };
-      if (activeTransform === "none") {
+      if (gridTransform === "none") {
         await api.exportGridGpkg(projectId, base, `${valueField}_${gridCellSize}m.gpkg`);
       } else {
-        await api.exportTransformGpkg(projectId, { ...base, transform: activeTransform }, `${activeTransform}_${gridCellSize}m.gpkg`);
+        await api.exportTransformGpkg(projectId, { ...base, transform: gridTransform }, `${gridTransform}_${gridCellSize}m.gpkg`);
       }
     } catch (e) {
       handleError(e);
@@ -502,16 +539,32 @@ export default function useGridDisplay(app) {
 
   const legendStats = overlay?.stats || (valueField === "anomaly" ? processSummary?.anomaly_stats : processSummary?.tmi_stats);
 
-  const legendLabel =
-    activeTransform === "inversion_slice"
-      ? `역산 자화율 (SI) - 고도 약 ${overlay?.elevation_m?.toFixed(0) ?? "?"} m (레이어 ${overlay?.layer_index ?? "?"}/${(overlay?.n_layers ?? 1) - 1})`
-      : activeTransform !== "none"
-        ? activeTransform.toUpperCase()
-        : valueField === "anomaly"
-          ? "자력 이상"
-          : "TMI";
+  // What the map shows now - the derived grid or slice whose image is up,
+  // otherwise the survey points' own value - and its name and unit, for the
+  // legend, the contour labels and the buttons that act on "this result"
+  // (lib/resultLabels.js).
+  const shownResult = shownResultKind({ overlay, activeTransform, valueField });
+  const legendLabel = legendTitle(shownResult, overlay);
+  const legendUnit = resultInfo(shownResult).unit;
 
   const legendRange = overlay ? { vmin: overlay.vmin, vmax: overlay.vmax } : colorRange;
+
+  // Another survey is on screen (a project opened, new flights uploaded):
+  // nothing drawn from the one before it may stay. Settings (cell size,
+  // interpolation, colors) are the user's and are kept.
+  const resetGridDisplay = () => {
+    setOverlay(null);
+    setActiveTransform("none");
+    setConfidenceOverlay(null);
+    setShowConfidenceOverlay(false);
+    setInspectMode(false);
+    setInspectPoints([]);
+    setBoundaryMode(false);
+    setBoundaryPolygon(null);            // set again from the new process summary, if it has one
+    setAutoBoundaryInfo(null);
+    setBoundaryBufferM("");
+    setLastDrawnPolygon(null);
+  };
 
   return {
     gridCellSize, setGridCellSize, gridMethod, setGridMethod, gridMaxDistance, setGridMaxDistance,
@@ -534,6 +587,6 @@ export default function useGridDisplay(app) {
     handleAutoBoundary, handleExportBoundaryGis, handleImportBoundaryFile, toggleInspectMode,
     handleInspectClick, handleJumpToExtremum, handleTransform, handleExportGeotiff, handleExportXyz,
     handleExportGrd, handleExportBln, handleExportGpkg, handleExportPointsCsv, autoColorRange, colorRange,
-    legendStats, legendLabel, legendRange,
+    legendStats, legendLabel, legendRange, sliceShown, currentResult, shownResult, legendUnit, resetGridDisplay,
   };
 }

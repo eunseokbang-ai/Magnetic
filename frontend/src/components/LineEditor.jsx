@@ -1,5 +1,5 @@
-import { useState } from "react";
 import { RemovalMethodControls } from "./AnomalyCandidatePanel";
+import { nextOverlapChoice, pendingOverlapChoice } from "../lib/lineExclusion";
 import { transitReason, transitWhere } from "../lib/runSelection";
 
 // The ferry legs line detection took out, and the runs it kept but was
@@ -10,7 +10,7 @@ function TransitRuns({ transit, onSelectRun, selectedRunId }) {
   const removed = transit.runs.filter((r) => r.verdict === "transit");
   const suspects = transit.runs.filter((r) => r.verdict !== "transit");
   if (!transit.enabled) {
-    return <div style={{ fontSize: 12, color: "#8a7a5c" }}>이동 구간 자동 제외가 꺼져 있습니다 (2. 자료 처리 → 측선 판별 설정).</div>;
+    return <div style={{ fontSize: 12, color: "#8a7a5c" }}>이동 구간 자동 제외가 꺼져 있습니다 (왼쪽 3~5. 필터 · 측선판별 · 보정 → 측선 판별 설정).</div>;
   }
   const row = (r) => (
     <button
@@ -57,7 +57,10 @@ function TransitRuns({ transit, onSelectRun, selectedRunId }) {
 export default function LineEditor({
   lines,
   onToggleLines,
+  linesOff,
+  linesPartlyOff,
   overlapFor,
+  overlapOverrides,
   onToggleOverlap,
   drawMode,
   drawAction,
@@ -95,19 +98,20 @@ export default function LineEditor({
   onSelectRun,
   selectedRunId,
 }) {
-  const [uncheckedLines, setUncheckedLines] = useState(new Set());
-
   if (!lines || lines.length === 0) {
     return <div style={{ fontSize: 12, color: "#ab9a78" }}>자료 처리를 먼저 실행하세요.</div>;
   }
 
-  const handleToggle = (lineId, checked) => {
-    const next = new Set(uncheckedLines);
-    if (checked) next.delete(lineId);
-    else next.add(lineId);
-    setUncheckedLines(next);
-    onToggleLines([lineId], checked ? "include" : "exclude");
-  };
+  // The checkboxes show what is in force, read from the points (`linesOff`,
+  // `linesPartlyOff`: lib/lineExclusion.js) - not what was last clicked
+  // here, which went stale as soon as a line was excluded or put back by
+  // any other tool, by a reset, or by opening a project.
+  const handleToggle = (lineId, checked) => onToggleLines([lineId], checked ? "include" : "exclude");
+
+  // overlap choices changed since the last run: they take effect on the next one
+  const nPendingOverlaps = overlapFor
+    ? lines.filter((l) => pendingOverlapChoice(overlapFor(l.line_id), overlapOverrides)).length
+    : 0;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -157,11 +161,16 @@ export default function LineEditor({
           >
             <input
               type="checkbox"
-              checked={!uncheckedLines.has(l.line_id)}
+              checked={!linesOff?.has(l.line_id)}
               onChange={(e) => handleToggle(l.line_id, e.target.checked)}
             />
             <span style={{ flex: 1 }}>
               측선 #{l.line_id}
+              {linesPartlyOff?.has(l.line_id) && (
+                <span title="이 측선의 측점 일부가 제외되어 있습니다" style={{ marginLeft: 4, fontSize: 10, color: "#92400e" }}>
+                  일부 제외
+                </span>
+              )}
               {l.heading_group && (
                 <span
                   title={l.heading_group === "A" ? "순방향" : "역방향"}
@@ -182,32 +191,38 @@ export default function LineEditor({
               {l.n_points}pt / {l.length_m.toFixed(0)}m
               {l.heading_shift_nt != null && ` / ${l.heading_shift_nt >= 0 ? "+" : ""}${l.heading_shift_nt.toFixed(1)}nT`}
             </span>
-            {overlapFor && overlapFor(l.line_id) && (
-              <span
-                title={(() => {
-                  const o = overlapFor(l.line_id);
-                  const nf = o.noise_first_nt, ns = o.noise_second_nt;
-                  return (
+            {overlapFor && overlapFor(l.line_id) && (() => {
+              const o = overlapFor(l.line_id);
+              // the other record was asked for but processing has not been run again yet
+              const pending = pendingOverlapChoice(o, overlapOverrides);
+              const nf = o.noise_first_nt, ns = o.noise_second_nt;
+              return (
+                <span
+                  title={
                     `이 측선은 ${o.overlap_m.toFixed(0)}m가 두 번 기록됐습니다 (멈췄다 후진 후 재개). ` +
                     `현재 ${o.kept === "first" ? "멈추기 전" : "재개 후"} 자료를 사용 중입니다` +
                     (o.reason === "noise" ? " (자동: 잡음이 더 적은 쪽)" : o.reason === "override" ? " (수동 지정)" : "") +
                     `. 잡음 비교 — 멈추기 전 ${nf != null ? nf.toFixed(3) : "?"}nT / 재개 후 ${ns != null ? ns.toFixed(3) : "?"}nT. ` +
-                    `클릭하면 반대쪽 자료로 바꿉니다.`
-                  );
-                })()}
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (onToggleOverlap) onToggleOverlap(l.line_id, overlapFor(l.line_id).kept === "first" ? "second" : "first");
-                }}
-                style={{
-                  padding: "0 5px", borderRadius: 3, fontSize: 10, cursor: onToggleOverlap ? "pointer" : "default",
-                  background: "#e0f2fe", color: "#075985", border: "1px solid #bae6fd",
-                }}
-              >
-                겹침 {overlapFor(l.line_id).kept === "first" ? "앞" : "뒤"} {overlapFor(l.line_id).overlap_m.toFixed(0)}m
-              </span>
-            )}
+                    (pending
+                      ? `${pending === "first" ? "멈추기 전" : "재개 후"} 자료로 바꾸도록 지정했습니다 — '자료 처리 실행'을 다시 눌러야 적용됩니다. 클릭하면 지정을 취소합니다.`
+                      : `클릭하면 반대쪽 자료로 바꾸도록 지정합니다 ('자료 처리 실행'을 다시 눌러야 적용됩니다).`)
+                  }
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (onToggleOverlap) onToggleOverlap(l.line_id, nextOverlapChoice(o, overlapOverrides));
+                  }}
+                  style={{
+                    padding: "0 5px", borderRadius: 3, fontSize: 10, cursor: onToggleOverlap ? "pointer" : "default",
+                    background: pending ? "#fef3c7" : "#e0f2fe", color: pending ? "#92400e" : "#075985",
+                    border: `1px solid ${pending ? "#f59e0b" : "#bae6fd"}`,
+                  }}
+                >
+                  겹침 {o.kept === "first" ? "앞" : "뒤"}
+                  {pending ? `→${pending === "first" ? "앞" : "뒤"}` : ""} {o.overlap_m.toFixed(0)}m
+                </span>
+              );
+            })()}
             {l.n_segments > 1 && (
               <span
                 title={
@@ -242,6 +257,11 @@ export default function LineEditor({
           </label>
         ))}
       </div>
+      {nPendingOverlaps > 0 && (
+        <div data-testid="overlap-pending" style={{ fontSize: 12, color: "#92400e", background: "#fef3c7", border: "1px solid #fde68a", borderRadius: 6, padding: "4px 8px" }}>
+          겹침 구간 선택을 바꾼 측선 {nPendingOverlaps}개 — 왼쪽의 '자료 처리 실행'을 다시 눌러야 적용됩니다.
+        </div>
+      )}
 
       <div style={{ fontSize: 12, color: "#4a3d28" }}>
         지도에서 영역을 그려 아래 모드대로 처리합니다 (자동 제외된 흔들림 구간도 회색 점으로 표시되니 그 위에 영역을 그리면 됩니다).
@@ -303,9 +323,11 @@ export default function LineEditor({
         <>
           <hr style={{ border: "none", borderTop: "1px solid #e6dac0", margin: "4px 0" }} />
           <div style={{ fontSize: 12, color: "#4a3d28" }}>
-            지상 구조물(집, 건물 등)로 인한 자력값 왜곡을 지도에서 직접 제거합니다. 위 "12. 참조 레이어"에 드론
-            정사영상(orthophoto)을 GeoTIFF로 올려두면 구조물 위치를 눈으로 확인하며 그 위에 영역을 그릴 수 있습니다.
-            선택한 영역의 이상/TMI 값이 주변 값으로 보간되어 왜곡이 제거됩니다.
+            지상 구조물(집, 건물 등)로 인한 자력값 왜곡을 지도에서 직접 제거합니다. 아래 "12. 참조 레이어"에 드론
+            정사영상(orthophoto)을 GeoTIFF로 올려두면 구조물 위치를 눈으로 확인하며 그 위에 영역을 그릴 수 있습니다.{" "}
+            {removalMethod === "model"
+              ? "그린 영역 안에 구조물 모델(쌍극자)을 맞춘 뒤, 그 계산된 자기장만 뺍니다."
+              : "선택한 영역의 이상/TMI 값이 주변 값으로 보간되어 왜곡이 제거됩니다."}
           </div>
           <button
             onClick={onToggleSmoothDrawMode}

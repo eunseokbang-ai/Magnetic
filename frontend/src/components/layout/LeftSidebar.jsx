@@ -10,8 +10,8 @@ export default function LeftSidebar() {
   const {
     backendVersion, baseSummary, droneSummary, eulerResult, exportingReport, handleError, handleExportReport,
     handleLoadProject, handleRestoreAutosave, handleSaveProject, handleSetPurposeMode,
-    handleWorkflowStepClick, inversionSummary, leftSidebarOpen, loadingProject, overlay, processSummary,
-    processing, purposeMode, saveFilename, savingProject, setSaveFilename,
+    handleWorkflowStepClick, inversionSummary, leftSidebarOpen, loadingProject, overlay, processParams,
+    processSummary, processing, purposeMode, saveFilename, savingProject, setSaveFilename,
   } = useApp();
 
   return (
@@ -70,6 +70,7 @@ export default function LeftSidebar() {
         overlay={overlay}
         inversionSummary={inversionSummary}
         eulerResult={eulerResult}
+        noBaseMode={processParams?.diurnal_params?.mode === "assume_constant"}
         onStepClick={handleWorkflowStepClick}
       />
       <AutosaveBanner

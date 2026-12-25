@@ -90,7 +90,7 @@ export default function BlockLevelingPanel({ projectId, processSummary, onApplie
         aria-expanded={open}
         style={{ width: "100%", textAlign: "left", padding: "8px 12px", border: "none", background: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#2c2418" }}
       >
-        {open ? "▾" : "▸"} 5-0. 블록·센서 간 레벨 맞춤 (겹치는 구역의 차이로)
+        {open ? "▾" : "▸"} 5-2. 블록·센서 간 레벨 맞춤 (겹치는 구역의 차이로)
         {shifts.length > 0 && <span style={{ marginLeft: 6, fontWeight: 400, color: "#166534" }}>적용됨 {shifts.length}건</span>}
       </button>
       {open && (

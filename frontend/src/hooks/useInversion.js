@@ -9,7 +9,7 @@ import { DEFAULT_INVERSION_PARAMS } from "../appDefaults";
 // it returned and returns everything it declares.
 export default function useInversion(app) {
   const {
-    ensureProject, handleError, projectId, setActiveTransform, setError, setOverlay,
+    ensureProject, handleError, projectId, setActiveTransform, setConfidenceOverlay, setError, setOverlay,
   } = app;
 
   const [demStatus, setDemStatus] = useState(null);
@@ -95,13 +95,17 @@ export default function useInversion(app) {
   const handleShowInversionSlice = async () => {
     try {
       setError(null);
-      const resp = await api.getInversionSlice(projectId, {
+      const req = {
         layer_index: sliceLayerIndex,
         threshold: sliceThreshold === "" ? null : sliceThreshold,
         threshold_max: sliceThresholdMax === "" ? null : sliceThresholdMax,
-      });
-      setOverlay(resp);
+      };
+      const resp = await api.getInversionSlice(projectId, req);
+      // kept with the image, so "save what is shown" saves this layer and
+      // threshold even after the fields in the panel are changed
+      setOverlay({ ...resp, slice_request: req });
       setActiveTransform("inversion_slice");
+      setConfidenceOverlay(null);           // the confidence layer belonged to the grid shown before
     } catch (e) {
       handleError(e);
     }
@@ -295,7 +299,24 @@ export default function useInversion(app) {
     }
   };
 
+  // Another survey is on screen: the sections, the 3-D view and the errors
+  // of the inversion before it go. (The summary, the DEM state and the
+  // geology units come with the project and are set by App.)
+  const resetInversionView = () => {
+    setSectionResult(null);
+    setVolumeData(null);
+    setBoxFacesData(null);
+    setVolumeSlices([]);
+    setLastCustomSectionPath(null);
+    setInversionError(null);
+    setSliceLayerIndex(0);
+    setBoxTopLayerIndex(0);
+    setSectionDrawMode(false);
+    setGeologyDrawMode(false);
+  };
+
   return {
+    resetInversionView,
     demStatus, setDemStatus, demUploading, setDemUploading, autoParams, setAutoParams, inversionParams,
     setInversionParams, geologyUnits, setGeologyUnits, geologyDrawMode, setGeologyDrawMode, inversionRunning,
     setInversionRunning, inversionSummary, setInversionSummary, inversionError, setInversionError,

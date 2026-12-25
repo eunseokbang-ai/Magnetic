@@ -313,7 +313,44 @@ export default function useInterpretation(app) {
     }
   };
 
+  // Another survey is on screen: every interpretation result worked out on
+  // the one before it goes - the map layers they draw would otherwise sit
+  // over the new survey. Settings are kept. (The repeatability upload comes
+  // with the project and is set by App.)
+  const resetInterpretation = () => {
+    setEulerResult(null);
+    setEulerError(null);
+    setRepeatabilityResult(null);
+    setRepeatabilityError(null);
+    setSpectrumLineId(null);             // a line id of the survey before
+    setSpectrumResult(null);
+    setSpectrumError(null);
+    setMultiscaleResult(null);
+    setMultiscaleError(null);
+    setTargetDetectionResult(null);
+    setTargetDetectionError(null);
+    setQcCertificateResult(null);
+    setQcCertificateError(null);
+    setLineamentResult(null);
+    setLineamentError(null);
+    setTiltDepthResult(null);
+    setTiltDepthError(null);
+    setAsDepthResult(null);
+    setAsDepthError(null);
+    setSpectralDepthResult(null);
+    setSpectralDepthError(null);
+    setContactResult(null);
+    setContactError(null);
+    setProspectivityResult(null);
+    setProspectivityError(null);
+    setProspectivityOverlay(null);
+    setShowProspectivityOverlay(false);
+    setGeologyStatsResult(null);
+    setGeologyStatsError(null);
+  };
+
   return {
+    resetInterpretation,
     eulerStructuralIndex, setEulerStructuralIndex, eulerWindowSize, setEulerWindowSize,
     eulerMaxUncertaintyPct, setEulerMaxUncertaintyPct, eulerFlightAglM, setEulerFlightAglM, eulerRunning,
     setEulerRunning, eulerResult, setEulerResult, eulerError, setEulerError, showEulerSolutions,

@@ -83,7 +83,7 @@ export default function RepeatPassPanel({ projectId, processSummary, onApplied, 
           cursor: "pointer",
         }}
       >
-        {open ? "▾" : "▸"} 재비행 구간 비교 (비행 간 레벨·반복성)
+        {open ? "▾" : "▸"} 5-3. 재비행 구간 비교 (비행 간 레벨·반복성)
       </button>
       {open && (
         <div style={bodyStyle}>

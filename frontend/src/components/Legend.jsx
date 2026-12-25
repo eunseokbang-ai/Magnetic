@@ -1,9 +1,10 @@
 import { getColorFn, COLORMAP_OPTIONS } from "../colormap";
+import { formatValue, resultInfo, statDigits, valueDigits } from "../lib/resultLabels";
 
 const inputStyle = { width: "100%", padding: "4px 6px", fontSize: 12, borderRadius: 4, border: "1px solid #ddd0b2" };
 const jumpButtonStyle = {
-  marginLeft: 6,
-  padding: "1px 6px",
+  marginLeft: 4,
+  padding: "1px 4px",
   fontSize: 10,
   borderRadius: 4,
   border: "1px solid #dcb37a",
@@ -32,9 +33,21 @@ const STRETCH_NOTES = {
   normal: "정규분포 스트레치 — 색 간격이 값에 비례하지 않습니다 (눈금 참조)",
 };
 
+// The legend sits at the top of the right panel, above every other panel,
+// so it is kept short and - above all - of constant height: the point
+// readout at its foot keeps its room while nothing is hovered, or every
+// panel below would jump as the mouse crosses the survey points.
+//
+// `kind` is the result on the map (lib/resultLabels.js) and decides the
+// decimals; `unit` is its unit. The hovered survey point is not that
+// result: it carries the points' own value (`pointKind`: anomaly or TMI),
+// named and measured as such even while a derived grid is shown.
 export default function Legend({
   label,
   unit,
+  kind,
+  pointKind,
+  showPointReadout,
   vmin,
   vmax,
   ticks,
@@ -57,11 +70,14 @@ export default function Legend({
   // implying a linear mapping by labeling only the two ends.
   const tickValues = Array.isArray(ticks) && ticks.length >= 2 ? ticks : [vmin, vmax];
   const stretchNote = STRETCH_NOTES[stretch];
+  const tickDigits = valueDigits(kind, vmin, vmax);
+  const fmt = (v) => formatValue(v, statDigits(kind, vmin, vmax));
+  const pointInfo = resultInfo(pointKind);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <div>
-        <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+        <div data-testid="legend-title" style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
           {label} {unit ? `(${unit})` : ""}
         </div>
         <Gradient cmapName={cmapName} />
@@ -74,7 +90,7 @@ export default function Legend({
                 textAlign: i === 0 ? "left" : i === tickValues.length - 1 ? "right" : "center",
               }}
             >
-              {t != null ? t.toFixed(1) : "-"}
+              {formatValue(t, tickDigits)}
             </span>
           ))}
         </div>
@@ -84,8 +100,8 @@ export default function Legend({
       </div>
 
       <div style={{ fontSize: 12 }}>
-        <label style={{ display: "flex", flexDirection: "column", gap: 2, marginBottom: 8 }}>
-          <span style={{ color: "#6b5c42" }}>컬러맵</span>
+        <label style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
+          <span style={{ color: "#6b5c42", whiteSpace: "nowrap" }}>컬러맵</span>
           <select style={inputStyle} value={cmapName} onChange={(e) => onCmapChange(e.target.value)}>
             {COLORMAP_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>
@@ -95,7 +111,7 @@ export default function Legend({
           </select>
         </label>
 
-        <label style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: manualRange.enabled ? 4 : 0 }}>
           <input type="checkbox" checked={manualRange.enabled} onChange={(e) => updateManual("enabled", e.target.checked)} />
           <span style={{ color: "#6b5c42" }}>표시 범위 수동 지정</span>
         </label>
@@ -121,68 +137,67 @@ export default function Legend({
 
       {stats && (
         <div style={{ fontSize: 12, color: "#4a3d28" }}>
-          <div style={{ fontWeight: 600, marginBottom: 4 }}>통계</div>
-          <table style={{ width: "100%" }}>
-            <tbody>
-              <tr>
-                <td>Min</td>
-                <td style={{ textAlign: "right" }}>
-                  {fmt(stats.min)}
-                  {extrema?.min && onJumpToExtremum && (
-                    <button
-                      onClick={() => onJumpToExtremum("min")}
-                      title="지도에서 최솟값 위치로 이동"
-                      style={jumpButtonStyle}
-                    >
-                      📍이동
-                    </button>
-                  )}
-                </td>
-              </tr>
-              <tr>
-                <td>Max</td>
-                <td style={{ textAlign: "right" }}>
-                  {fmt(stats.max)}
-                  {extrema?.max && onJumpToExtremum && (
-                    <button
-                      onClick={() => onJumpToExtremum("max")}
-                      title="지도에서 최댓값 위치로 이동"
-                      style={jumpButtonStyle}
-                    >
-                      📍이동
-                    </button>
-                  )}
-                </td>
-              </tr>
-              <tr>
-                <td>Mean</td>
-                <td style={{ textAlign: "right" }}>{fmt(stats.mean)}</td>
-              </tr>
-              <tr>
-                <td>Std</td>
-                <td style={{ textAlign: "right" }}>{fmt(stats.std)}</td>
-              </tr>
-            </tbody>
-          </table>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 10, rowGap: 2, fontVariantNumeric: "tabular-nums" }}>
+            <div style={statCellStyle}>
+              <span style={statNameStyle}>Min</span>
+              <span>
+                {fmt(stats.min)}
+                {extrema?.min && onJumpToExtremum && (
+                  <button onClick={() => onJumpToExtremum("min")} title="지도에서 최솟값 위치로 이동" style={jumpButtonStyle}>
+                    📍
+                  </button>
+                )}
+              </span>
+            </div>
+            <div style={statCellStyle}>
+              <span style={statNameStyle}>Max</span>
+              <span>
+                {fmt(stats.max)}
+                {extrema?.max && onJumpToExtremum && (
+                  <button onClick={() => onJumpToExtremum("max")} title="지도에서 최댓값 위치로 이동" style={jumpButtonStyle}>
+                    📍
+                  </button>
+                )}
+              </span>
+            </div>
+            <div style={statCellStyle}>
+              <span style={statNameStyle}>Mean</span>
+              <span>{fmt(stats.mean)}</span>
+            </div>
+            <div style={statCellStyle}>
+              <span style={statNameStyle}>Std</span>
+              <span>{fmt(stats.std)}</span>
+            </div>
+          </div>
         </div>
       )}
 
-      {hoverPoint && (
-        <div style={{ fontSize: 12, color: "#4a3d28", borderTop: "1px solid #e6dac0", paddingTop: 10 }}>
-          <div style={{ fontWeight: 600, marginBottom: 4 }}>선택 포인트 (TMI)</div>
-          <div>위도: {hoverPoint.lat.toFixed(6)}</div>
-          <div>경도: {hoverPoint.lon.toFixed(6)}</div>
-          <div>
-            값: {hoverPoint.value.toFixed(2)} {unit}
-          </div>
-          <div>측선 ID: {hoverPoint.line_id >= 0 ? hoverPoint.line_id : "제외됨"}</div>
-          <div>시간: {hoverPoint.timestamp}</div>
+      {(showPointReadout || hoverPoint) && (
+        // three lines, always: see the note above the component
+        <div style={{ fontSize: 11, color: "#4a3d28", borderTop: "1px solid #e6dac0", paddingTop: 4, minHeight: 50, lineHeight: "15px" }}>
+          {hoverPoint ? (
+            <>
+              <div style={pointLineStyle}>
+                <b>
+                  측점 {pointInfo.name}: {formatValue(hoverPoint.value, 2)} {pointInfo.unit}
+                </b>
+              </div>
+              <div style={pointLineStyle}>
+                위도 {hoverPoint.lat.toFixed(6)} · 경도 {hoverPoint.lon.toFixed(6)}
+              </div>
+              <div style={pointLineStyle} title={hoverPoint.timestamp}>
+                {hoverPoint.line_id >= 0 ? `측선 ${hoverPoint.line_id}` : "제외됨"} · {hoverPoint.timestamp}
+              </div>
+            </>
+          ) : (
+            <div style={{ color: "#ab9a78" }}>지도의 측점에 마우스를 올리면 그 측점의 값이 여기에 나옵니다.</div>
+          )}
         </div>
       )}
     </div>
   );
 }
 
-function fmt(v) {
-  return v == null ? "-" : v.toFixed(2);
-}
+const statCellStyle = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4 };
+const statNameStyle = { color: "#8a7a5c" };
+const pointLineStyle = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };

@@ -30,6 +30,15 @@ export default function useProjectSession() {
   const [mapBounds, setMapBounds] = useState(null);
   const [leftSidebarOpen, setLeftSidebarOpen] = useState(false);
   const [rightSidebarOpen, setRightSidebarOpen] = useState(false);
+  // One line each, shown over the map, for what a change left out of date:
+  // the processed values (the drone or base record was replaced after
+  // processing) and the grid image (a correction was applied under it and
+  // the image was taken off the map). Cleared by the run that fixes it.
+  const [reprocessNotice, setReprocessNotice] = useState(null);
+  const [regridNotice, setRegridNotice] = useState(null);
+  // Bumped when the survey on screen is another one (a project opened, new
+  // flights uploaded): the map fits itself to the points again.
+  const [mapFitNonce, setMapFitNonce] = useState(0);
 
   // "용도" preset: mineral-exploration workflows want broad, coarse grids
   // and the 3D inversion/Euler panels front and center; near-surface
@@ -115,5 +124,6 @@ export default function useProjectSession() {
     setFlyToTarget, error, setError, mapBounds, setMapBounds, leftSidebarOpen, setLeftSidebarOpen,
     rightSidebarOpen, setRightSidebarOpen, purposeMode, setPurposeMode, projectCreationRef, ensureProject,
     handleError, handleMapBoundsChange, refreshPoints, handleSaveProject, handleExportReport,
+    reprocessNotice, setReprocessNotice, regridNotice, setRegridNotice, mapFitNonce, setMapFitNonce,
   };
 }

@@ -37,7 +37,7 @@ export function SensorPairBox({ pair }) {
         <div style={{ marginTop: 3 }}>
           배경 산포: {a} {pair.background_std_nt[a]} nT, {b} {pair.background_std_nt[b]} nT
           {pair.cleaner && <> — 단독으로 쓴다면 {pair.cleaner}</>}
-          {other && <b> (지금은 {usedLabel}을(를) 쓰고 있습니다. 3번에서 바꿀 수 있습니다.)</b>}
+          {other && <b> (지금은 {usedLabel}을(를) 쓰고 있습니다. 왼쪽 '3~5. 필터 · 측선판별 · 보정'에서 바꿀 수 있습니다.)</b>}
         </div>
       )}
     </div>

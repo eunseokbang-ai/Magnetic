@@ -1,28 +1,16 @@
-const STEPS = [
-  { key: "drone", label: "드론 자료 업로드", sectionId: "wf-section-drone" },
-  { key: "base", label: "베이스 자료 업로드", sectionId: "wf-section-base" },
-  { key: "process", label: "자료 처리 실행", sectionId: "wf-section-process" },
-  { key: "grid", label: "그리드/시각화 생성", sectionId: "wf-section-grid" },
-  { key: "advanced", label: "(선택) 3차원 역산 · 오일러 디컨볼루션", sectionId: "wf-section-advanced" },
-];
+import { workflowStatus } from "../lib/workflowProgress";
 
-export default function WorkflowProgress({ droneSummary, baseSummary, processSummary, overlay, inversionSummary, eulerResult, onStepClick }) {
-  const done = {
-    drone: !!droneSummary,
-    base: !!baseSummary,
-    process: !!processSummary,
-    grid: !!overlay,
-    advanced: !!inversionSummary || !!eulerResult,
-  };
-  // the first not-yet-done step is "current"; once everything through grid
-  // is done, the optional advanced step just stays available (not "next")
-  const currentKey = STEPS.find((s) => !done[s.key] && s.key !== "advanced")?.key;
+// Which steps are done and which is next is worked out in
+// lib/workflowProgress.js. `noBaseMode` is "베이스 자료 없이 진행": the base
+// step then counts as settled instead of staying "next" for ever.
+export default function WorkflowProgress({ droneSummary, baseSummary, processSummary, overlay, inversionSummary, eulerResult, noBaseMode, onStepClick }) {
+  const { steps } = workflowStatus({ droneSummary, baseSummary, processSummary, overlay, inversionSummary, eulerResult, noBaseMode });
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 12, fontSize: 11 }}>
-      {STEPS.map((s, i) => {
-        const isDone = done[s.key];
-        const isCurrent = s.key === currentKey;
+      {steps.map((s, i) => {
+        const isDone = s.done;
+        const isCurrent = s.current;
         return (
           <div
             key={s.key}

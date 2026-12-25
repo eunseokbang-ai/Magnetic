@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layerFromDescriptor, layerSyncState, layersFromDescriptors, moveLayer, rasterLayer, tileFolderLayer, uploadedLayer } from "./referenceLayers";
+import { layerFromDescriptor, layerSyncState, layersFromDescriptors, layersTopFirst, moveLayer, rasterLayer, tileFolderLayer, uploadedLayer } from "./referenceLayers";
 
 describe("rows built from what the backend answers", () => {
   it("an uploaded GeoTIFF is the untyped kind, 80 % opaque", () => {
@@ -92,6 +92,22 @@ describe("reordering", () => {
     expect(moveLayer(layers, "zzz", "up")).toBe(layers);
     moveLayer(layers, "a", "up");
     expect(layers.map((l) => l.id)).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("the order the panel lists the rows in", () => {
+  const layers = [{ id: "a" }, { id: "b" }, { id: "c" }];
+
+  it("is the map's: the layer drawn last (on top) comes first, with its place in the list", () => {
+    expect(layersTopFirst(layers).map((r) => [r.layer.id, r.index])).toEqual([["c", 2], ["b", 1], ["a", 0]]);
+    expect(layers.map((l) => l.id)).toEqual(["a", "b", "c"]);       // not mutated
+  });
+
+  it("so moving a row up takes it one place up the screen", () => {
+    const shown = (list) => layersTopFirst(list).map((r) => r.layer.id);
+    expect(shown(layers)).toEqual(["c", "b", "a"]);
+    expect(shown(moveLayer(layers, "a", "up"))).toEqual(["c", "a", "b"]);
+    expect(shown(moveLayer(layers, "c", "down"))).toEqual(["b", "c", "a"]);
   });
 });
 

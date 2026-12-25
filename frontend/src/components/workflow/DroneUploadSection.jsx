@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useApp } from "../../AppContext";
+import { droneFormatsText } from "../../lib/droneFormats";
 import { ProgressBar, bodyStyle, inputStyle, sectionStyle, summaryStyle } from "./shared";
 
 // Workflow step 1: uploading the drone magnetometer files, and what was read from them.
@@ -39,14 +40,14 @@ export default function DroneUploadSection() {
             {droneSummary.source_formats?.length > 0 && (
               <>
                 <br />
-                인식된 파일 형식: {droneSummary.source_formats.join(", ")}
+                인식된 파일 형식: {droneFormatsText(droneSummary.source_formats)}
               </>
             )}
             {droneSummary.sensor_labels && (
               <>
                 <br />
                 <span style={{ color: "#166534" }}>
-                  센서 2개({droneSummary.sensor_labels.join(" · ")})가 함께 기록된 자료입니다 - 처리에 쓸 센서는 3번 자료 처리에서 고릅니다.
+                  센서 2개({droneSummary.sensor_labels.join(" · ")})가 함께 기록된 자료입니다 - 처리에 쓸 센서는 아래 '3~5. 필터 · 측선판별 · 보정'에서 고릅니다.
                 </span>
               </>
             )}

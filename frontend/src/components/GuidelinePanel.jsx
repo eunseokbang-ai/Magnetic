@@ -133,13 +133,18 @@ function SpectrumSection({
         <>
           <Plot
             data={[{ x: result.freqs_hz, y: result.psd, type: "scatter", mode: "lines", line: { color: "#a9631f" } }]}
+            // as wide as the panel it sits in: a fixed 280 px was wider than
+            // the right column's content (280 px less its padding) and the
+            // right edge of the plot was cut off
             layout={{
-              width: 280,
+              autosize: true,
               height: 180,
               margin: { l: 45, r: 10, t: 10, b: 35 },
               xaxis: { title: "Hz" },
               yaxis: { title: "PSD", type: "log" },
             }}
+            useResizeHandler
+            style={{ width: "100%", height: 180 }}
             config={{ displayModeBar: false }}
           />
           {result.peak_frequencies_hz?.length > 0 && (

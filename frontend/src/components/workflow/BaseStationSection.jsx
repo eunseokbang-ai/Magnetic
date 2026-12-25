@@ -29,11 +29,24 @@ export default function BaseStationSection() {
   const observatoryInputRef = useRef(null);
   const dp = processParams.diurnal_params;
   const updateDiurnal = (key, val) => setProcessParams((p) => ({ ...p, diurnal_params: { ...p.diurnal_params, [key]: val } }));
+  // Every way a base record is put in place ends here (`ok` is what the
+  // handler returned). "베이스 자료 없이 진행" wins over an uploaded base on
+  // the server (store.py: assume_constant skips the diurnal correction even
+  // with a base loaded), so left on it would quietly make the record just
+  // applied do nothing: applying a base turns it off, and says so.
+  const [noBaseOffNote, setNoBaseOffNote] = useState(null);
+  const afterBaseApplied = (ok) => {
+    if (ok !== true) return;
+    if (dp.mode === "assume_constant") {
+      updateDiurnal("mode", "base_station");
+      setNoBaseOffNote("베이스 자료를 적용해 '베이스 자료 없이 진행'을 껐습니다 — 일변화 보정이 적용됩니다.");
+    }
+  };
   const afterObservatoryFolder = (ok) => {
     if (ok !== true) return;
     setBaseFileNames([]);
     setObservatoryCsvFilename(null);       // other days, another name
-    if (dp.mode === "assume_constant") updateDiurnal("mode", "base_station");
+    afterBaseApplied(ok);
   };
   const observatorySource = baseSummary?.source?.type === "observatory_files" ? baseSummary.source : null;
   const flightDates = droneSummary?.flight_dates || [];
@@ -46,10 +59,21 @@ export default function BaseStationSection() {
           <input
             type="checkbox"
             checked={dp.mode === "assume_constant"}
-            onChange={(e) => updateDiurnal("mode", e.target.checked ? "assume_constant" : "base_station")}
+            onChange={(e) => {
+              setNoBaseOffNote(null);
+              updateDiurnal("mode", e.target.checked ? "assume_constant" : "base_station");
+            }}
           />
           <span>베이스 자료 없이 진행 — 지구자기장이 일정하다고 가정 (일변화 보정 생략, 측정값을 그대로 사용)</span>
         </label>
+        {noBaseOffNote && dp.mode !== "assume_constant" && (
+          <div data-testid="no-base-off-note" style={{ color: "#166534" }}>ℹ {noBaseOffNote}</div>
+        )}
+        {dp.mode === "assume_constant" && baseSummary && (
+          <div data-testid="no-base-with-base" style={{ color: "#b45309" }}>
+            ⚠ 베이스 자료가 올라와 있지만 이 선택이 켜져 있어 처리에 쓰이지 않습니다. 쓰려면 체크를 끄세요.
+          </div>
+        )}
         {dp.mode === "assume_constant" && (
           <div style={{ color: "#b45309" }}>
             ⚠ 태양풍 등에 의한 시간에 따른 자기장 변화(일변화)가 보정되지 않습니다. 짧은 조사(하루 이내)라면 영향이 작지만,
@@ -65,7 +89,7 @@ export default function BaseStationSection() {
             const files = Array.from(e.target.files);
             if (files.length > 0) {
               setBaseFileNames(files.map((f) => f.name));
-              handleUploadBase(files);
+              handleUploadBase(files).then(afterBaseApplied);
             }
           }}
         />
@@ -268,14 +292,14 @@ export default function BaseStationSection() {
             <IntermagnetPanel
               onUploadIaga2002={handleUploadIaga2002}
               onFetchIntermagnet={handleFetchIntermagnet}
-              onApplyIntermagnet={handleApplyIntermagnet}
+              onApplyIntermagnet={async () => afterBaseApplied(await handleApplyIntermagnet())}
               onCancelPreview={handleCancelIntermagnetPreview}
               preview={intermagnetPreview}
               loading={intermagnetLoading}
               applying={intermagnetApplying}
               error={intermagnetError}
               onFetchNearestIntermagnet={handleFetchNearestIntermagnet}
-              onApplyNearestIntermagnet={handleApplyNearestIntermagnet}
+              onApplyNearestIntermagnet={async () => afterBaseApplied(await handleApplyNearestIntermagnet())}
               onCancelNearestPreview={handleCancelNearestIntermagnetPreview}
               onExportNearestCsv={handleExportNearestIntermagnetCsv}
               nearestCsvFilename={nearestIntermagnetCsvFilename}

@@ -146,6 +146,8 @@ export default function useStructureRemoval(app) {
   };
 
   const handleSourceRemovalHistory = async (mode) => {
+    // "reset" takes back every removal at once and cannot itself be undone ("undo" is one step, and can be redone by hand)
+    if (mode === "reset" && !window.confirm("차감한 구조물 모델을 모두 되돌립니다. 되돌린 뒤에는 복구할 수 없습니다. 계속할까요?")) return;
     try {
       setError(null);
       setRemovalWorking(true);
@@ -244,7 +246,21 @@ export default function useStructureRemoval(app) {
     }
   };
 
+  // Another survey is on screen: the candidates and structures found on the
+  // one before it, and what was ticked in them, go.
+  const resetStructureRemoval = () => {
+    setStructureScanResult(null);
+    setStructureScanError(null);
+    setCandidateResult(null);
+    setCandidateError(null);
+    setSelectedCandidateIndices(new Set());
+    setSelectedStructurePolygonIndices(new Set());
+    setSelectedStructureAnomalyIndices(new Set());
+    setLastRemovalAdded(null);
+  };
+
   return {
+    resetStructureRemoval,
     structureScanParams, setStructureScanParams, structureScanRunning, setStructureScanRunning,
     structureScanResult, setStructureScanResult, structureScanError, setStructureScanError,
     structureScanShow, setStructureScanShow, structureScanApplying, setStructureScanApplying,

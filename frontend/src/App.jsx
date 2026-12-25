@@ -16,7 +16,7 @@ import LeftSidebar from "./components/layout/LeftSidebar";
 import MapArea from "./components/layout/MapArea";
 import EditingPanels from "./components/layout/EditingPanels";
 import AnalysisPanels from "./components/layout/AnalysisPanels";
-import MapReadout from "./components/layout/MapReadout";
+import MapReadout, { ResultReadout } from "./components/layout/MapReadout";
 import { AppContext } from "./AppContext";
 
 export default function App() {
@@ -26,30 +26,32 @@ export default function App() {
   // them, and so do the handlers that dispatch on which drawing mode is on.
   const session = useProjectSession();
   const {
-    projectId, setProjectId, setDroneSummary, setBaseSummary, setProcessSummary, setPoints, valueField,
+    projectId, setProjectId, setDroneSummary, setBaseSummary, processSummary, setProcessSummary, setPoints, valueField,
     setLoadingProject, setError, leftSidebarOpen, setLeftSidebarOpen, rightSidebarOpen, setRightSidebarOpen,
-    setPurposeMode, projectCreationRef, ensureProject, handleError, refreshPoints,
+    setPurposeMode, projectCreationRef, ensureProject, handleError, refreshPoints, setHoverPoint,
+    setReprocessNotice, setRegridNotice, setMapFitNonce,
   } = session;
   const uploads = useSurveyUploads(session);
-  const { setBaseTimeseries, setBaseTimeseriesLoading } = uploads;
+  const { setBaseTimeseries, setBaseTimeseriesLoading, setHeadingCalibrationSummary, resetSurveyUploads } = uploads;
   const grid = useGridDisplay({ ...session, ...uploads });
-  const { setGridCellSize, boundaryMode, setBoundaryMode, setActiveTransform, setOverlay } = grid;
+  const { setGridCellSize, boundaryMode, setBoundaryMode, inspectMode, setInspectMode, resetGridDisplay } = grid;
   const inversion = useInversion({ ...session, ...uploads, ...grid });
   const {
     setGeologyUnits, geologyDrawMode, setGeologyDrawMode, setInversionSummary, sectionDrawMode,
-    setSectionDrawMode, setSectionResult, setVolumeData, handleSectionPathDrawn, handleGeologyPolygonDrawn,
+    setSectionDrawMode, handleSectionPathDrawn, handleGeologyPolygonDrawn, setDemStatus, setInversionParams,
+    resetInversionView,
   } = inversion;
   const editing = useProcessingEdits({ ...session, ...uploads, ...grid, ...inversion });
   const {
     setProcessParams, setDrawMode, setLineProfileData, setSmoothing, smoothDrawMode, setSmoothDrawMode,
-    recordSmoothing, handleShapeDrawn, _afterSmoothingApplied,
+    recordSmoothing, handleShapeDrawn, _afterSmoothingApplied, resetProcessingEdits,
   } = editing;
   const interpretation = useInterpretation({ ...session, ...uploads, ...grid, ...inversion, ...editing });
-  const { setRepeatabilityUploadInfo, setRepeatabilityResult } = interpretation;
+  const { setRepeatabilityUploadInfo, resetInterpretation } = interpretation;
   const structures = useStructureRemoval({ ...session, ...uploads, ...grid, ...inversion, ...editing, ...interpretation });
-  const { removalMethod, _removeStructuresByModel } = structures;
+  const { removalMethod, _removeStructuresByModel, resetStructureRemoval } = structures;
   const measure = useMeasureTool();
-  const { measureMode, setMeasureMode } = measure;
+  const { measureMode, setMeasureMode, handleClearMeasurements } = measure;
 
   // MapView mounts up to three independent Leaflet-draw DrawControl
   // instances that can each be "enabled" - one shared by
@@ -63,7 +65,9 @@ export default function App() {
   // wrong one of sectionDrawMode/smoothDrawMode/geologyDrawMode/drawMode
   // winning handleMapShapeDrawn's if/else priority order. Routing every
   // toggle through this one helper first guarantees at most one mode is
-  // ever active at a time.
+  // ever active at a time. "지점값 확인" is one of them: it reads every map
+  // click, so left on under a drawing tool each click of the drawing also
+  // dropped a value pin.
   const exitAllDrawModes = () => {
     setDrawMode(false);
     setSectionDrawMode(false);
@@ -71,6 +75,38 @@ export default function App() {
     setGeologyDrawMode(false);
     setMeasureMode(null);
     setBoundaryMode(false);
+    setInspectMode(false);
+  };
+
+  // The two ways into "지점값 확인", made exclusive with the other map
+  // tools. (They replace the grid hook's own handlers in `app` below; the
+  // hook cannot reach the other hooks' modes.)
+  const toggleInspectMode = () => {
+    if (!inspectMode) exitAllDrawModes();
+    grid.toggleInspectMode();
+  };
+
+  const handleJumpToExtremum = (which) => {
+    exitAllDrawModes();
+    grid.handleJumpToExtremum(which);
+  };
+
+  // The survey on screen is being replaced (a project opened, new flights
+  // uploaded): everything drawn or worked out from the one before it goes -
+  // the grid image, sections and 3-D view, interpretation layers,
+  // candidates, selections, the line profile, the smoothing undo history.
+  // What the new one brings is set by the caller afterwards.
+  const resetDerivedScreenState = () => {
+    exitAllDrawModes();
+    resetGridDisplay();
+    resetInversionView();
+    resetProcessingEdits();
+    resetInterpretation();
+    resetStructureRemoval();
+    setBaseTimeseries(null);
+    setHoverPoint(null);
+    setReprocessNotice(null);
+    setRegridNotice(null);
   };
 
   // Self-contained parts of the screen keep their state and handlers in
@@ -93,12 +129,16 @@ export default function App() {
     // Reference layers saved with the project - before the first await, see
     // useReferenceLayers.restoreReferenceLayers for why.
     restoreReferenceLayers(resp.reference_layers);
+    resetDerivedScreenState();
+    resetSurveyUploads();
+    handleClearMeasurements();
     setDroneSummary(resp.drone_summary);
     setBaseSummary(resp.base_summary);
-    setOverlay(null);
-    setActiveTransform("none");
-    setSectionResult(null);
-    setVolumeData(null);
+    setHeadingCalibrationSummary(resp.heading_calibration_summary || null);
+    // The DEM the project holds and the geoid correction its last inversion
+    // used: the server runs with that DEM whether the screen shows it or not.
+    setDemStatus(resp.dem_status || null);
+    setInversionParams((p) => ({ ...p, dem_geoid_offset_m: resp.dem_geoid_offset_m ?? 0 }));
     if (resp.params) setProcessParams(resp.params);
     if (resp.processed) {
       setProcessSummary(resp.process_summary);
@@ -116,7 +156,25 @@ export default function App() {
     }
     setInversionSummary(resp.inversion_summary || null);
     setRepeatabilityUploadInfo(resp.repeatability_upload || null);
-    setRepeatabilityResult(null);
+    // after the new points are in place, so the map fits to them and not to the survey before
+    setMapFitNonce((n) => n + 1);
+  };
+
+  // New flights replace the survey: the server drops the processed table
+  // and everything derived from it (store._load_drone_unlocked), so the
+  // screen must too - it used to keep the old points, grid and "processed"
+  // state over the new upload. (Replaces the upload hook's handler in `app`.)
+  const handleUploadDrone = async (files) => {
+    const hadResults = !!processSummary;
+    const ok = await uploads.handleUploadDrone(files);
+    if (!ok) return false;
+    resetDerivedScreenState();
+    setProcessSummary(null);
+    setPoints([]);
+    setInversionSummary(null);
+    setMapFitNonce((n) => n + 1);
+    if (hadResults) setReprocessNotice("드론 자료를 새로 올려 이전 처리 결과를 지웠습니다 — 자료 처리를 다시 실행하세요.");
+    return true;
   };
 
   const handleLoadProject = async (file) => {
@@ -287,7 +345,7 @@ export default function App() {
     chatMessages, chatSending, chatError, handleSendChatMessage, applyLoadedProject, handleLoadProject,
     handleRestoreAutosave, handleToggleBoundaryMode, handleSmoothPolygonDrawn, handleShowBaseTimeseries,
     handleSetPurposeMode, handleToggleSectionDrawMode, handleWorkflowStepClick, handleMapShapeDrawn,
-    handleToggleGeologyDrawMode, toggleMeasureMode,
+    handleToggleGeologyDrawMode, toggleMeasureMode, toggleInspectMode, handleJumpToExtremum, handleUploadDrone,
   };
 
   return (
@@ -309,6 +367,8 @@ export default function App() {
           className={`app-sidebar-right${rightSidebarOpen ? " open" : ""}`}
           style={{ width: 280, borderLeft: "1px solid #e6dac0", overflowY: "auto", padding: 12, background: "#faf6ec" }}
         >
+          <ResultReadout />
+
           <EditingPanels />
 
           <AnalysisPanels />

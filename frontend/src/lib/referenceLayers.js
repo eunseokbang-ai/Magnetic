@@ -87,6 +87,14 @@ export function layerSyncState(layers) {
   return layers.filter((l) => !l.generated).map((l) => ({ type: l.type || "image", name: l.name, opacity: l.opacity, visible: l.visible, path: l.path || null, scheme: l.scheme || null }));
 }
 
+// The rows as the panel lists them: the top layer of the map first. The
+// list itself is kept in drawing order (the last row is drawn last, so it
+// is on top) - shown that way round, "▲ 위로" sent a row down the screen.
+// Each row keeps its index in the list, which the move buttons go by.
+export function layersTopFirst(layers) {
+  return layers.map((layer, index) => ({ layer, index })).reverse();
+}
+
 // "up" moves a row toward the end of the list: the list is drawn bottom
 // to top, so the last row is the top layer on the map.
 export function moveLayer(layers, id, direction) {

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { layersTopFirst } from "../lib/referenceLayers";
 
 const inputStyle = { width: "100%", padding: "4px 6px", fontSize: 12, borderRadius: 4, border: "1px solid #ddd0b2" };
 const buttonStyle = {
@@ -56,7 +57,7 @@ export default function LayerManager({
       <div style={{ fontSize: 12, color: "#4a3d28" }}>
         좌표계가 내장된 GeoTIFF(지질도, 항공 자력도 등)를 업로드하면 배경지도 위에 겹쳐 표시됩니다. 시추 위치·시료 채취 지점·조사 경계 같은
         점·선·면 자료는 Google Earth의 KML/KMZ, GeoJSON, 또는 위도·경도 열(lat/lon, 위도/경도)이 있는 CSV로 올리면 이름표가 붙은 표시로
-        그려집니다(위경도 WGS84만, 투영 좌표는 불가). 목록 아래쪽이 위 레이어입니다.
+        그려집니다(위경도 WGS84만, 투영 좌표는 불가). 목록 위쪽이 지도에서도 위에 그려지는 레이어입니다.
       </div>
       <input
         type="file"
@@ -197,7 +198,8 @@ export default function LayerManager({
         <div style={{ fontSize: 12, color: "#ab9a78" }}>추가된 레이어가 없습니다.</div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          {layers.map((l, idx) => (
+          {/* top layer of the map first; idx is the row's place in the list, which the move buttons go by */}
+          {layersTopFirst(layers).map(({ layer: l, index: idx }) => (
             <div key={l.id} style={{ border: "1px solid #e6dac0", borderRadius: 6, padding: 6, fontSize: 12 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
                 <input type="checkbox" checked={l.visible} onChange={(e) => onToggleVisible(l.id, e.target.checked)} />

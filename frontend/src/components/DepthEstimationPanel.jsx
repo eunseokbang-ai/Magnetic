@@ -56,6 +56,10 @@ export default function DepthEstimationPanel({
           3차원 역산/오일러 디컨볼루션보다 훨씬 빠른 개략 심도추정 도구 3종입니다. 단순한 2차원 접촉면/얇은 판 모델을 가정하므로
           정밀한 형상 추정에는 3차원 역산을, 여러 소스의 구조지수 기반 정밀 추정에는 오일러 디컨볼루션을 사용하세요.
         </div>
+        <div data-testid="depth-datum-note" style={{ color: "#92400e", background: "#fef3c7", border: "1px solid #fde68a", borderRadius: 6, padding: "4px 8px" }}>
+          세 방법의 심도는 모두 <b>관측면(센서가 비행한 높이) 아래 깊이</b>입니다. 비행 고도를 빼지 않았으므로, 지표 아래 깊이는
+          여기서 대지고도(AGL)를 뺀 값입니다.
+        </div>
         <Field label="공통 그리딩 셀 크기 (m)">
           <input type="number" style={inputStyle} value={cellSizeM} onChange={(e) => setCellSizeM(parseFloat(e.target.value))} />
         </Field>

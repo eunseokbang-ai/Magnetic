@@ -1,5 +1,7 @@
+import { useMemo } from "react";
 import * as api from "../../api";
 import { useApp } from "../../AppContext";
+import { lineExclusionState } from "../../lib/lineExclusion";
 import AnomalyCandidatePanel from "../AnomalyCandidatePanel";
 import BlockLevelingPanel from "../BlockLevelingPanel";
 import FlightPathEditor from "../FlightPathEditor";
@@ -10,9 +12,10 @@ import SensorHeightPanel from "../SensorHeightPanel";
 import RepeatPassPanel from "../RepeatPassPanel";
 import StructureDistortionPanel from "../StructureDistortionPanel";
 
-// Right column, first part: what changes the data after processing - height
-// normalisation, line and point editing, block and repeat-pass levelling, anomaly
-// candidates and ground structures - and the reference layers.
+// Right column, after the legend: what changes the data after processing -
+// the height corrections and the block and repeat-pass levelling (5-0 to
+// 5-3), line and point editing, anomaly candidates and ground structures -
+// and the reference layers.
 // A region of App's screen; it reads App's state with useApp().
 export default function EditingPanels() {
   const {
@@ -25,43 +28,60 @@ export default function EditingPanels() {
     handleSetOverlayOpacity, handleShowLineProfile, handleSourceRemovalHistory, handleToggleCandidate,
     handleToggleLines, handleToggleOverlayVisible, handleToggleStructureAnomaly,
     handleToggleStructurePolygon, handleUndoSmoothing, handleUploadOverlayImage, lastDrawnPolygon,
-    lastRemovalAdded, lineProfileLoadingId, overlayError, overlayLayers, overlayUploading, pointsLoading,
-    processSummary, projectId, refreshPoints, removalMethod, removalWorking, saveFilename,
+    lastRemovalAdded, lineProfileLoadingId, overlayError, overlayLayers, overlayUploading, points, pointsLoading,
+    processParams, processSummary, projectId, handleCorrectionApplied, removalMethod, removalWorking, saveFilename,
     selectedCandidateIndices, selectedStructureAnomalyIndices, selectedStructurePolygonIndices,
     setCandidateParams, setCandidateShow, setDrawAction, setDrawMode, setError, setFlightPathEditorOpen,
-    setFlyToTarget, setProcessParams, setProcessSummary, setRemovalMethod, setSelectedCandidateIndices,
+    setFlyToTarget, setProcessParams, setRemovalMethod, setSelectedCandidateIndices,
     setShowLineLabels, setShowPointsOverGrid, setShowRampPoints, setSmoothDrawMode, setStructureScanParams,
     setStructureScanShow, showGeneratedLayer, showLineLabels, showPointsOverGrid, showRampPoints,
     smoothDrawMode, smoothHistory, smoothing, structureScanApplying, structureScanError, structureScanParams,
     structureScanResult, structureScanRunning, structureScanShow, tileFolderError, tileFolderRegistering,
-    valueField, handleSelectRun, runSelectEnabled, selectedRun, setRunSelectEnabled, setSelectedRun,
+    handleSelectRun, runSelectEnabled, selectedRun, setRunSelectEnabled, setSelectedRun,
   } = useApp();
 
+  // which lines are switched off, as the points themselves say (lib/lineExclusion.js)
+  const lineState = useMemo(() => lineExclusionState(points), [points]);
+
+  // The four corrections below rewrite the point values, whether applied or
+  // taken back: handleCorrectionApplied also takes the grid image made from
+  // the old values off the map and says to make it again.
   return (
     <>
       <SensorHeightPanel
         projectId={projectId}
         processSummary={processSummary}
-        onApplied={async (resp) => {
-          setProcessSummary(resp);
-          await refreshPoints(projectId, valueField);
-        }}
+        onApplied={handleCorrectionApplied}
         onError={handleError}
       />
 
       <HeightNormalizationPanel
         projectId={projectId}
         processSummary={processSummary}
-        onApplied={async (resp) => {
-          setProcessSummary(resp);
-          await refreshPoints(projectId, valueField);
-        }}
+        onApplied={handleCorrectionApplied}
+        onError={handleError}
+      />
+
+      <BlockLevelingPanel
+        projectId={projectId}
+        processSummary={processSummary}
+        onApplied={handleCorrectionApplied}
+        onError={handleError}
+      />
+
+      <RepeatPassPanel
+        projectId={projectId}
+        processSummary={processSummary}
+        onShowMap={showGeneratedLayer}
+        onApplied={handleCorrectionApplied}
         onError={handleError}
       />
 
       <h2 style={{ fontSize: 13, margin: "4px 0 10px 0" }}>7. 수동 측선 편집</h2>
       <LineEditor
         lines={processSummary?.lines}
+        linesOff={lineState.off}
+        linesPartlyOff={lineState.partial}
         onToggleLines={handleToggleLines}
         drawMode={drawMode}
         drawAction={drawAction}
@@ -103,9 +123,11 @@ export default function EditingPanels() {
         overlapFor={(lineId) =>
           (processSummary?.line_overlaps?.decisions || []).find((d) => d.line_id === lineId)
         }
+        overlapOverrides={processParams?.line_params?.overlap_overrides}
         onToggleOverlap={(lineId, keep) => {
-          // Re-processing with this line's choice flipped; the rest keep
-          // whatever the automatic comparison decided.
+          // The choice for this line on the next processing run; the rest
+          // keep whatever the automatic comparison decided. Nothing changes
+          // until then, which the badge and the line under the list say.
           setProcessParams((p) => ({
             ...p,
             line_params: {
@@ -127,27 +149,6 @@ export default function EditingPanels() {
         canExportBln={!!lastDrawnPolygon}
         showRampPoints={showRampPoints}
         onToggleShowRampPoints={setShowRampPoints}
-      />
-
-      <BlockLevelingPanel
-        projectId={projectId}
-        processSummary={processSummary}
-        onApplied={async (summary) => {
-          setProcessSummary(summary);
-          await refreshPoints(projectId, valueField);
-        }}
-        onError={handleError}
-      />
-
-      <RepeatPassPanel
-        projectId={projectId}
-        processSummary={processSummary}
-        onShowMap={showGeneratedLayer}
-        onApplied={async (resp) => {
-          setProcessSummary(resp);
-          await refreshPoints(projectId, valueField);
-        }}
-        onError={handleError}
       />
 
       <h2 style={{ fontSize: 13, margin: "16px 0 10px 0" }}>7-1. 이상 후보 표시 후 수동 제거 (편집 모드)</h2>

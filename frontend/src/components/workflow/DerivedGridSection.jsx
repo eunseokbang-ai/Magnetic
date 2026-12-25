@@ -1,5 +1,6 @@
 import { useApp } from "../../AppContext";
 import ExportOptions from "../ExportOptions";
+import { resultName } from "../../lib/resultLabels";
 import { Field, TRANSFORM_INFO, bodyStyle, buttonStyle, inputStyle, sectionStyle, summaryStyle } from "./shared";
 
 // Workflow step 10: derived grids (RTP, derivatives, continuation ...) and
@@ -10,8 +11,16 @@ export default function DerivedGridSection() {
     activeTransform, exportGeotiffColored, exportingGeotiff, exportingGrd, exportingPointsCsv, exportingXyz,
     handleError, handleExportGeotiff, handleExportGpkg, handleExportGrd, handleExportPointsCsv,
     handleExportXyz, handleTransform, processSummary, projectId, setExportGeotiffColored,
-    setTransformExtraParams, transformExtraParams, transformLoading,
+    setTransformExtraParams, transformExtraParams, transformLoading, currentResult, sliceShown,
   } = useApp();
+
+  // "현재 결과(…)": the derived grid chosen, the plain grid, or the
+  // inversion slice on the map (lib/resultLabels.js)
+  const currentName = resultName(currentResult);
+  // what the 상방연속 button will compute with: the height in the field
+  // below (20 m unless changed; an emptied field lets the server take two cells)
+  const continuationHeight = transformExtraParams.continuation_height_m;
+  const continuationText = Number.isFinite(continuationHeight) ? `${continuationHeight} m` : "셀 크기의 2배";
 
   return (
     <details style={sectionStyle}>
@@ -41,7 +50,7 @@ export default function DerivedGridSection() {
           ].map(([key, label]) => (
             <button
               key={key}
-              title={TRANSFORM_INFO[key]}
+              title={key === "upward_continuation" ? `${TRANSFORM_INFO[key]} 지금 설정된 높이: ${continuationText} (버튼을 누르면 아래에 나오는 '상방연속 고도' 칸에서 바꿉니다).` : TRANSFORM_INFO[key]}
               onClick={() => handleTransform(key)}
               disabled={transformLoading || !processSummary}
               style={{
@@ -91,7 +100,7 @@ export default function DerivedGridSection() {
             checked={transformExtraParams.derivative_presmooth}
             onChange={(e) => setTransformExtraParams((p) => ({ ...p, derivative_presmooth: e.target.checked }))}
           />
-          <span title="탐사는 측선 위에서만 값을 재고 측선 사이는 재지 않으므로, 측선 간격보다 좁은 구조는 측선 직각방향으로 '측정된 적이 없는' 값입니다 - 보간이 만들어낸 것입니다. 기본 보간법인 '원본 셀'은 이웃 셀의 80%가 값이 완전히 똑같은 계단 모양이라, 그대로 미분하면 지반이 아니라 그 계단을 재게 됩니다(합성자료 검증에서 AS가 참값 대비 101% 오차). 미분 전에 실제 분해능까지 평활하면 5%로 떨어집니다. 격자 줄무늬가 보이면 이 옵션을 확인하세요.">
+          <span title="탐사는 측선 위에서만 값을 재고 측선 사이는 재지 않으므로, 측선 간격보다 좁은 구조는 측선 직각방향으로 '측정된 적이 없는' 값입니다 - 보간이 만들어낸 것입니다. 보간법이 '원본 셀'이면 이웃 셀의 80%가 값이 완전히 똑같은 계단 모양이라, 그대로 미분하면 지반이 아니라 그 계단을 재게 됩니다(합성자료 검증에서 AS가 참값 대비 101% 오차). 미분 전에 실제 분해능까지 평활하면 5%로 떨어집니다. 격자 줄무늬가 보이면 이 옵션을 확인하세요.">
             미분 전에 측선 간격 분해능까지 평활 (AS/1VD/dXY 등 격자 줄무늬 억제) ⓘ
           </span>
         </label>
@@ -190,7 +199,7 @@ export default function DerivedGridSection() {
           </span>
         </label>
         {activeTransform === "upward_continuation" && (
-          <Field label="상방연속 고도 (m)">
+          <Field label="상방연속 고도 (m) — 화면 기본값 20 m (셀 크기를 바꿔도 그대로). 비우면 셀 크기의 2배로 계산합니다. 바꾼 뒤 상방연속 버튼을 다시 누르세요">
             <input
               type="number"
               style={inputStyle}
@@ -296,25 +305,25 @@ export default function DerivedGridSection() {
           disabled={exportingGeotiff || !processSummary}
           onClick={() => handleExportGeotiff()}
         >
-          {exportingGeotiff
-            ? "내보내는 중..."
-            : `현재 결과(${activeTransform === "none" ? "그리드" : activeTransform.toUpperCase()})를 GeoTIFF로 저장`}
+          {exportingGeotiff ? "내보내는 중..." : `현재 결과(${currentName})를 GeoTIFF로 저장`}
         </button>
         <div style={{ color: "#ab9a78" }}>
-          {exportGeotiffColored
-            ? "화면에 보이는 컬러맵/힐쉐이드가 그대로 이미지로 저장됩니다 (Google Earth 등에서 바로 볼 때 적합, 값 재분석 불가)."
-            : "실제 값(nT 등)이 그대로 저장되어 Oasis Montaj/QGIS/ArcGIS 등에서 다시 열 수 있습니다."}
+          {sliceShown
+            ? "역산 단면은 지금 지도에 보이는 층의 자화율 값(SI)으로 저장됩니다 (컬러 저장 없음). XYZ · GRD · GeoPackage는 그리드와 파생 그리드에만 있어, 단면이 표시된 동안은 꺼 둡니다 — 전체 모델은 13. 3차원 역산의 내보내기를 쓰세요."
+            : exportGeotiffColored
+              ? "화면에 보이는 컬러맵/힐쉐이드가 그대로 이미지로 저장됩니다 (Google Earth 등에서 바로 볼 때 적합, 값 재분석 불가)."
+              : "실제 값(nT 등)이 그대로 저장되어 Oasis Montaj/QGIS/ArcGIS 등에서 다시 열 수 있습니다."}
         </div>
-        <button style={{ ...buttonStyle, background: "white", color: "#a9631f" }} disabled={exportingXyz || !processSummary} onClick={() => handleExportXyz()}>
-          {exportingXyz ? "내보내는 중..." : `현재 결과(${activeTransform === "none" ? "그리드" : activeTransform.toUpperCase()})를 XYZ(텍스트)로 저장`}
+        <button style={{ ...buttonStyle, background: "white", color: "#a9631f", opacity: sliceShown ? 0.5 : 1 }} disabled={exportingXyz || !processSummary || sliceShown} onClick={() => handleExportXyz()}>
+          {exportingXyz ? "내보내는 중..." : `현재 결과(${currentName})를 XYZ(텍스트)로 저장`}
         </button>
         <div style={{ color: "#ab9a78" }}>경도·위도·값 3열의 공백 구분 텍스트 파일 — GeoTIFF를 지원하지 않는 다른 프로그램에서도 열람 가능.</div>
-        <button style={{ ...buttonStyle, background: "white", color: "#a9631f" }} disabled={exportingGrd || !processSummary} onClick={() => handleExportGrd()}>
-          {exportingGrd ? "내보내는 중..." : `현재 결과(${activeTransform === "none" ? "그리드" : activeTransform.toUpperCase()})를 Surfer GRD로 저장`}
+        <button style={{ ...buttonStyle, background: "white", color: "#a9631f", opacity: sliceShown ? 0.5 : 1 }} disabled={exportingGrd || !processSummary || sliceShown} onClick={() => handleExportGrd()}>
+          {exportingGrd ? "내보내는 중..." : `현재 결과(${currentName})를 Surfer GRD로 저장`}
         </button>
         <div style={{ color: "#ab9a78" }}>Surfer 6 Binary Grid(.grd, DSBB) 형식 — Golden Software Surfer에서 바로 열람 가능.</div>
-        <button style={{ ...buttonStyle, background: "white", color: "#a9631f" }} disabled={!processSummary} onClick={() => handleExportGpkg()}>
-          {`현재 결과(${activeTransform === "none" ? "그리드" : activeTransform.toUpperCase()})를 GeoPackage 격자로 저장`}
+        <button style={{ ...buttonStyle, background: "white", color: "#a9631f", opacity: sliceShown ? 0.5 : 1 }} disabled={!processSummary || sliceShown} onClick={() => handleExportGpkg()}>
+          {`현재 결과(${currentName})를 GeoPackage 격자로 저장`}
         </button>
         <div style={{ color: "#ab9a78" }}>값이 그대로 든 격자(.gpkg) — 점 레이어와 한 종류의 파일로 GIS에 넘길 때.</div>
         <button style={{ ...buttonStyle, background: "white", color: "#a9631f" }} disabled={exportingPointsCsv || !processSummary} onClick={() => handleExportPointsCsv()}>

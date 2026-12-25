@@ -7,6 +7,7 @@ import "leaflet-draw";
 import "leaflet-imageoverlay-rotated";
 import { makeColorScale } from "../colormap";
 import { minMax } from "../arrayUtils";
+import { resultInfo, valueDigits } from "../lib/resultLabels";
 import pointCanvasLayer from "../leafletPointCanvasLayer";
 
 // Direct-to-canvas rendering (see leafletPointCanvasLayer.js) instead of one
@@ -145,11 +146,18 @@ function RotatedImageOverlay({ url, topleft, topright, bottomleft, opacity }) {
   return null;
 }
 
-function FitBounds({ points }) {
+// Fits the map to the survey once - and once more each time `fitKey`
+// changes (another project was opened, new flights were uploaded), so the
+// map does not stay over the survey before. Re-processing the same survey
+// keeps the key and with it the user's view.
+function FitBounds({ points, fitKey }) {
   const map = useMap();
   const fitted = useRef(false);
+  const fittedKey = useRef(fitKey);
   useEffect(() => {
-    if (fitted.current || !points || points.length === 0) return;
+    if (!points || points.length === 0) return;
+    if (fitted.current && fittedKey.current === fitKey) return;
+    fittedKey.current = fitKey;
     const lats = points.map((p) => p.lat);
     const lons = points.map((p) => p.lon);
     const [latMin, latMax] = minMax(lats);
@@ -160,7 +168,7 @@ function FitBounds({ points }) {
     ];
     map.fitBounds(bounds, { padding: [20, 20] });
     fitted.current = true;
-  }, [points, map]);
+  }, [points, map, fitKey]);
   return null;
 }
 
@@ -324,7 +332,9 @@ function MeasureLayer({ measurements }) {
 // as plain lat/lon polylines; drawn directly with the Leaflet canvas renderer
 // rather than one more matplotlib raster so they stay crisp at any zoom and
 // can be toggled without waiting for a full grid re-render.
-function ContourLayer({ contours }) {
+// `kind` is the result the contours were drawn on (lib/resultLabels.js):
+// its unit, and enough decimals for its levels, label each line.
+function ContourLayer({ contours, kind }) {
   const map = useMap();
   const groupRef = useRef(null);
 
@@ -343,6 +353,9 @@ function ContourLayer({ contours }) {
     const levels = contours.levels || [];
     const majorEvery = Math.max(1, Math.floor(levels.length / 5) || 1);
     const levelIndex = new Map(levels.map((lv, i) => [lv, i]));
+    const { unit } = resultInfo(kind);
+    const [levelMin, levelMax] = levels.length > 0 ? minMax(levels) : [0, 0];
+    const digits = valueDigits(kind, levelMin, levelMax);
     for (const feat of features) {
       const idx = levelIndex.get(feat.level) ?? 0;
       const isMajor = idx % majorEvery === 0;
@@ -351,10 +364,10 @@ function ContourLayer({ contours }) {
         weight: isMajor ? 1.6 : 0.8,
         opacity: 0.85,
       });
-      line.bindTooltip(`${feat.level.toFixed(1)} nT`, { sticky: true });
+      line.bindTooltip(`${feat.level.toFixed(digits)} ${unit}`.trim(), { sticky: true });
       group.addLayer(line);
     }
-  }, [contours]);
+  }, [contours, kind]);
 
   return null;
 }
@@ -725,7 +738,8 @@ function DepthEstimationLayer({ points, color }) {
         fillColor,
         fillOpacity: 0.8,
       });
-      marker.bindTooltip(`심도 추정: ${p.depth_m.toFixed(1)} m`, { sticky: true });
+      // below the surface the grid was measured on (the flight), not below the ground
+      marker.bindTooltip(`심도 추정: 관측면 아래 ${p.depth_m.toFixed(1)} m`, { sticky: true });
       group.addLayer(marker);
     });
   }, [points, color]);
@@ -842,36 +856,10 @@ function ProspectivityTargetLayer({ targets }) {
   return null;
 }
 
-// What Project.sample_overlay_value's "label" field (the base value field
-// or the active transform key) actually reads out as: a short Korean name
-// to disambiguate what's pinned, and the physical unit of that quantity -
-// most transforms are still nT, but the derivative-based ones are not
-// (nT/m, nT/m²) and tilt/theta are angles (°), so a bare "nT" suffix on
-// every pin would misrepresent them. Mirrors the transform button labels
-// in WorkflowSteps.jsx.
-const OVERLAY_VALUE_INFO = {
-  anomaly: { name: "자력 이상", unit: "nT" },
-  inversion_slice: { name: "자화율", unit: "SI", digits: 4 },
-  tmi: { name: "TMI", unit: "nT" },
-  rtp: { name: "RTP", unit: "nT" },
-  rte: { name: "RTE", unit: "nT" },
-  "1vd": { name: "1VD", unit: "nT/m" },
-  "2vd": { name: "2VD", unit: "nT/m²" },
-  as: { name: "AS", unit: "nT/m" },
-  thdr: { name: "THDR", unit: "nT/m" },
-  tilt: { name: "틸트각", unit: "°" },
-  theta: { name: "세타맵", unit: "°" },
-  dx: { name: "dX", unit: "nT/m" },
-  dy: { name: "dY", unit: "nT/m" },
-  dxx: { name: "dXX", unit: "nT/m²" },
-  dyy: { name: "dYY", unit: "nT/m²" },
-  dxy: { name: "dXY", unit: "nT/m²" },
-  dxz: { name: "dXZ", unit: "nT/m²" },
-  dyz: { name: "dYZ", unit: "nT/m²" },
-  upward_continuation: { name: "상방연속", unit: "nT" },
-  detrend: { name: "추세면제거", unit: "nT" },
-  microlevel: { name: "마이크로레벨링", unit: "nT" },
-};
+// What a pinned value is called and measured in comes from
+// lib/resultLabels.js (Project.sample_overlay_value's "label" field is the
+// base value field or the derived-grid key) - the same table the legend
+// and the contour labels use.
 
 // Click-to-inspect: while active, every map click samples the currently
 // displayed grid/derivative overlay at that exact point (bilinear
@@ -908,8 +896,8 @@ function InspectLayer({ active, points, onPointClick }) {
     group.clearLayers();
     for (const p of points || []) {
       const hasValue = p.in_bounds && p.value_nt != null;
-      const info = OVERLAY_VALUE_INFO[p.label] || { name: p.label || "", unit: "nT" };
-      const text = hasValue ? `${info.name}: ${p.value_nt.toFixed(info.digits ?? 2)} ${info.unit}` : `${info.name}: 자료 없음`;
+      const info = resultInfo(p.label);
+      const text = hasValue ? `${info.name}: ${p.value_nt.toFixed(info.digits ?? 2)} ${info.unit}`.trim() : `${info.name}: 자료 없음`;
       const icon = L.divIcon({
         className: "inspect-value-label",
         html:
@@ -1061,6 +1049,8 @@ export default function MapView({
   prospectivityTargets,
   prospectivityOverlay,
   onBoundsChange,
+  overlayKind,
+  fitKey,
   inspectMode,
   inspectPoints,
   onInspectClick,
@@ -1142,7 +1132,7 @@ export default function MapView({
         ))}
       </LayersControl>
 
-      <FitBounds points={points} />
+      <FitBounds points={points} fitKey={fitKey} />
       <FlyToTarget target={flyToTarget} />
 
       {/* user-uploaded reference layers (e.g. GeoTIFF geology maps, or a
@@ -1198,7 +1188,7 @@ export default function MapView({
           // keeps this resilient rather than rendering nothing).
           <ImageOverlay url={overlay.image_data_url} bounds={overlay.bounds} opacity={gridOpacity} />
         ))}
-      {overlay?.contours && showContours !== false && <ContourLayer contours={overlay.contours} />}
+      {overlay?.contours && showContours !== false && <ContourLayer contours={overlay.contours} kind={overlayKind} />}
       {overlay?.boundary_margin?.outline?.length > 0 && (
         <BoundaryMarginLayer outline={overlay.boundary_margin.outline} />
       )}

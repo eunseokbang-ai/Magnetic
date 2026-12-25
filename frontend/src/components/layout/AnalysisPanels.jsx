@@ -228,7 +228,7 @@ export default function AnalysisPanels() {
 
       <details style={{ marginBottom: 10 }}>
         <summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#4a3d28" }}>
-          0. 탐사 설계 도우미 (권장 측선 간격 · 표적 탐지 가능성 · 비행 계획 KML)
+          14-8. 탐사 설계 도우미 (권장 측선 간격 · 표적 탐지 가능성 · 비행 계획 KML)
         </summary>
         <SurveyDesignPanel mapBounds={mapBounds} boundaryPolygon={boundaryPolygon} onPreview={showGeneratedLayer} />
       </details>
@@ -283,7 +283,7 @@ export default function AnalysisPanels() {
 
       <details open={purposeMode === "target"} style={{ marginBottom: 4 }}>
         <summary style={{ fontSize: 13, fontWeight: 600, cursor: "pointer", padding: "4px 0" }}>
-          🎯 근지표 표적탐지 (지뢰·불발탄·은닉 차량 등){purposeMode === "mineral" && " — 광물자원탐사에는 보통 불필요"}
+          15-1. 🎯 근지표 표적탐지 (지뢰·불발탄·은닉 차량 등){purposeMode === "mineral" && " — 광물자원탐사에는 보통 불필요"}
         </summary>
         <div style={{ marginTop: 8 }}>
           <TargetDetectionPanel
@@ -303,7 +303,7 @@ export default function AnalysisPanels() {
         </div>
       </details>
 
-      <h2 style={{ fontSize: 13, margin: "16px 0 10px 0" }}>14-1. 표준 QC 인증서</h2>
+      <h2 style={{ fontSize: 13, margin: "16px 0 10px 0" }}>15-2. 표준 QC 인증서</h2>
       <QcCertificatePanel
         ready={!!processSummary}
         params={qcCertificateParams}
@@ -314,7 +314,7 @@ export default function AnalysisPanels() {
         error={qcCertificateError}
       />
 
-      <h2 style={{ fontSize: 13, margin: "16px 0 10px 0" }}>15. AI 해석 도우미 (챗봇)</h2>
+      <h2 style={{ fontSize: 13, margin: "16px 0 10px 0" }}>15-3. AI 해석 도우미 (챗봇)</h2>
       <ChatPanel ready={!!processSummary} messages={chatMessages} onSend={handleSendChatMessage} sending={chatSending} error={chatError} />
 
       <h2 style={{ fontSize: 13, margin: "16px 0 10px 0" }}>16. 오프라인 지도 (인터넷 없이 배경지도 사용)</h2>

@@ -46,6 +46,8 @@ export default function AutosaveBanner({ busy, hasProject, onRestore, onError })
   };
 
   const remove = async (s) => {
+    // the saved copy is deleted from disk: there is no way back
+    if (!window.confirm(`자동 저장본(${when(s.saved_at)})을 지웁니다. 지운 뒤에는 복구할 수 없습니다. 계속할까요?`)) return;
     try {
       const r = await api.deleteAutosave(s.project_id);
       setSaves(r.autosaves || []);

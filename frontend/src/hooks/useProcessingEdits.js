@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import * as api from "../api";
 import { DEFAULT_PARAMS } from "../appDefaults";
+import { reprocessConfirmText } from "../lib/reprocessEdits";
 import { summariseRun } from "../lib/runSelection";
 
 // 처리 실행과 그 뒤의 편집: 처리 설정, 측점 제외, 측선 프로파일, 평활, 측선 편집기.
@@ -11,8 +12,9 @@ import { summariseRun } from "../lib/runSelection";
 export default function useProcessingEdits(app) {
   const {
     handleError, handleGrid, overlay, points, processSummary, projectId, refreshPoints, setActiveTransform,
-    setBaseTimeseries, setError, setInversionSummary, setLastDrawnPolygon, setOverlay, setPoints,
-    setProcessSummary, setSectionResult, setValueField, setVolumeData, valueField,
+    setBaseTimeseries, setConfidenceOverlay, setError, setInversionSummary, setLastDrawnPolygon, setOverlay,
+    setPoints, setProcessSummary, setRegridNotice, setReprocessNotice, setSectionResult, setValueField,
+    setVolumeData, valueField,
   } = app;
 
   const [processParams, setProcessParams] = useState(DEFAULT_PARAMS);
@@ -68,6 +70,11 @@ export default function useProcessingEdits(app) {
   }, []);
 
   const handleProcess = async () => {
+    // A new run starts over without the edits made after the last one
+    // (manual exclusions, smoothing, structure removal, levelling, height
+    // normalisation). Ask first - but only when there are any.
+    const question = reprocessConfirmText(processSummary);
+    if (question && !window.confirm(question)) return;
     try {
       setError(null);
       setProcessing(true);
@@ -75,11 +82,18 @@ export default function useProcessingEdits(app) {
       setProcessSummary(summary);
       setOverlay(null);
       setActiveTransform("none");
+      setConfidenceOverlay(null);
       setInversionSummary(null);
       setSectionResult(null);
       setVolumeData(null);
       setLineProfileData(null);
       setSelectedRun(null);
+      // the smoothing the undo history describes is gone with the old run
+      setSmoothHistory([]);
+      smoothBaselineRef.current = [];
+      // this run used the records now in place, and the map has no grid image to be out of date
+      setReprocessNotice(null);
+      setRegridNotice(null);
       await refreshPoints(projectId, valueField);
     } catch (e) {
       handleError(e);
@@ -92,7 +106,13 @@ export default function useProcessingEdits(app) {
     setValueField(value);
     // The grid on the map was made from the other value. Left up, it was
     // the old numbers under the new name (the legend follows the selector).
-    if (value !== valueField) setOverlay(null);
+    if (value !== valueField) {
+      setOverlay(null);
+      // ... and so were a derived grid and its confidence layer: with the
+      // image gone the map shows the survey points, not that grid
+      setActiveTransform("none");
+      setConfidenceOverlay(null);
+    }
     if (projectId && processSummary) {
       try {
         await refreshPoints(projectId, value);
@@ -129,6 +149,9 @@ export default function useProcessingEdits(app) {
 
   const handleResetManual = async () => {
     if (!processSummary) return;
+    // cannot be taken back: every exclusion and restore made by hand goes at once
+    const nManual = (processSummary.n_manual_excluded || 0) + (processSummary.n_manual_included || 0);
+    if (nManual > 0 && !window.confirm(`수동으로 제외·복원한 측점 ${nManual}개를 모두 자동 판정으로 되돌립니다. 되돌린 뒤에는 복구할 수 없습니다. 계속할까요?`)) return;
     try {
       setError(null);
       const summary = await api.manualExclude(projectId, { mode: "reset" });
@@ -230,6 +253,34 @@ export default function useProcessingEdits(app) {
     }
   };
 
+  // A correction that rewrites the point values was applied or taken back
+  // (sensor height, height normalisation, block levelling, repeat-pass
+  // levelling): the grid image on the map was made from the values before
+  // it. Take the image down and say so, rather than leave old numbers up.
+  const handleCorrectionApplied = async (summary) => {
+    setProcessSummary(summary);
+    if (overlay) {
+      setOverlay(null);
+      setActiveTransform("none");
+      setConfidenceOverlay(null);
+      setRegridNotice("보정으로 측점 값이 바뀌어 지도의 그리드 그림을 지웠습니다 — 그리드를 다시 생성하세요.");
+    }
+    await refreshPoints(projectId, valueField);
+  };
+
+  // Another survey is on screen: the selections, the profile and the
+  // smoothing undo history of the one before it go (the history holds
+  // point ids of that project - undoing with them would smooth this one).
+  const resetProcessingEdits = () => {
+    setDrawMode(false);
+    setSmoothDrawMode(false);
+    setSelectedRun(null);
+    setFlightPathEditorOpen(false);
+    setLineProfileData(null);
+    setSmoothHistory([]);
+    smoothBaselineRef.current = [];
+  };
+
   const handleApplySmoothing = async (pointIds) => {
     try {
       setError(null);
@@ -272,6 +323,7 @@ export default function useProcessingEdits(app) {
 
   const handleResetAllSmoothing = async () => {
     if (smoothHistory.length === 0) return;
+    if (!window.confirm("지금까지 적용한 스무딩을 모두 취소하고 원래 값으로 되돌립니다. 되돌린 뒤에는 복구할 수 없습니다. 계속할까요?")) return;
     try {
       setError(null);
       setSmoothing(true);
@@ -302,6 +354,6 @@ export default function useProcessingEdits(app) {
     handleManualExcludePointIds, handleShowLineProfile, _afterSmoothingApplied, handleApplySmoothing,
     handleUndoSmoothing, handleResetAllSmoothing, editablePoints, runSelectEnabled, setRunSelectEnabled,
     selectedRun, setSelectedRun, runActionBusy, handleMapPointClick, handleSelectRun, selectedRunInfo,
-    handleRunAction,
+    handleRunAction, handleCorrectionApplied, resetProcessingEdits,
   };
 }

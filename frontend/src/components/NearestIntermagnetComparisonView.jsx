@@ -99,7 +99,7 @@ export default function NearestIntermagnetComparisonView({ data, onClose }) {
       </div>
       <div style={{ flex: 1, padding: 16, overflow: "auto" }}>
         <div style={{ fontSize: 12, color: "#8a7a5c", marginBottom: 10 }}>
-          각 그래프는 자체 nT 범위로 스케일되어 있어 일변화 형태를 서로 비교하기 쉽습니다 (절대값 수준은 그래프마다 다름). 굵은 검은 테두리 그래프가 실제 사용/적용 예정인 결합 추정 자료입니다.
+          각 그래프는 자체 nT 범위로 스케일되어 있어 일변화 형태를 서로 비교하기 쉽습니다 (절대값 수준은 그래프마다 다름). 맨 아래 '결합 추정' 그래프가 실제 사용/적용 예정인 자료입니다.
         </div>
         <div
           style={{

@@ -1,4 +1,5 @@
 import { useApp } from "../../AppContext";
+import { resultName } from "../../lib/resultLabels";
 import { Field, bodyStyle, buttonStyle, inputStyle, sectionStyle, summaryStyle } from "./shared";
 
 // Workflow step 9: gridding - method, cell size, colours and shading, the
@@ -6,7 +7,7 @@ import { Field, bodyStyle, buttonStyle, inputStyle, sectionStyle, summaryStyle }
 // One section of components/WorkflowSteps.jsx; it reads App's state with useApp().
 export default function GriddingSection() {
   const {
-    activeTransform, alongLineSmooth, alongLineSmoothWavelength, autoBoundaryBusy, autoBoundaryInfo,
+    alongLineSmooth, alongLineSmoothWavelength, autoBoundaryBusy, autoBoundaryInfo,
     boundaryBufferM, boundaryFilename, boundaryMode, boundaryPolygon, confidenceLoading, confidenceOverlay,
     contourInterval, contourNLevels, gridCellSize, gridMaxDistance, gridMethod, gridOpacity, gridding,
     handleAutoBoundary, handleClearBoundary, handleExportBoundary, handleExportBoundaryGis, handleGrid,
@@ -16,6 +17,7 @@ export default function GriddingSection() {
     setContourNLevels, setGridCellSize, setGridMaxDistance, setGridMethod, setGridOpacity, setHillshade,
     setHillshadeAltitude, setHillshadeAzimuth, setHillshadeExaggeration, setShowConfidenceOverlay,
     setShowContours, setStretch, showConfidenceOverlay, showContours, stretch, toggleInspectMode,
+    currentResult, sliceShown,
   } = useApp();
 
   const lineSpacingM = processSummary?.line_spacing_m;
@@ -29,19 +31,24 @@ export default function GriddingSection() {
         </Field>
         <Field label="보간 방법">
           <select style={inputStyle} value={gridMethod} onChange={(e) => setGridMethod(e.target.value)}>
-            <option value="nearest">원본 셀 (가장 빠름, 기본값)</option>
-            <option value="linear">선형(Linear) - 보통 속도</option>
+            <option value="nearest">원본 셀 (최근접 값 그대로, 계단형) - 가장 빠름</option>
+            <option value="linear">선형(Linear) - 보통 속도, 기본값</option>
             <option value="cubic">큐빅(Cubic) - 느림</option>
             <option value="spline">스플라인 (가장 부드러움, 가장 느림)</option>
             <option value="minimum_curvature">최소곡률(Minimum Curvature) — Surfer 기본 격자화 방식과 동일한 알고리즘</option>
             <option value="boxing">Boxing — 빈 셀은 보간하지 않고, 실측값이 있는 셀만 그 평균으로 채움 (자료 없는 구간을 있는 그대로 표시)</option>
           </select>
         </Field>
-        <Field label="보간 반경 (m) — 비워두면 측선 간격 기반 자동 계산">
+        {/* No number is shown for "automatic": it is not one number. Each cell
+            reaches 1.2 x the gap between the lines around it (at least two
+            cells), and a hole wider than the line spacing is left empty
+            (magcore/gridding.py). A number typed here is a fixed radius
+            everywhere instead - a different grid. */}
+        <Field label="보간 반경 (m) — 비워두면 자동: 위치마다 주변 측선 간격의 1.2배까지 채움 (최소 셀 2개). 숫자를 넣으면 전 구역에 그 반경 하나를 씁니다">
           <input
             type="number"
             style={inputStyle}
-            placeholder={processSummary?.line_spacing_m ? `자동: ${Math.round(Math.max(2 * gridCellSize, 0.6 * processSummary.line_spacing_m))}` : "자동"}
+            placeholder="자동 (위치별)"
             value={gridMaxDistance ?? ""}
             onChange={(e) => setGridMaxDistance(e.target.value === "" ? null : parseFloat(e.target.value))}
           />
@@ -237,7 +244,7 @@ export default function GriddingSection() {
         </label>
         {(
           <>
-            <Field label="등고선 간격 (nT) — 비워두면 아래 개수로 자동 분할 (바꾸면 그리드 생성을 다시)">
+            <Field label="등고선 간격 (표시하는 결과의 단위, 그리드는 nT) — 비워두면 아래 개수로 자동 분할 (바꾸면 그리드 생성을 다시)">
               <input
                 type="number"
                 style={inputStyle}
@@ -262,18 +269,23 @@ export default function GriddingSection() {
           }}
           disabled={!overlay}
           onClick={() => toggleInspectMode()}
-          title="켜면 지도를 클릭할 때마다 그 지점의 값(nT)이 지도 위에 표시됩니다. 여러 지점을 계속 클릭해 동시에 비교할 수 있고, 이 버튼을 다시 누르면 전부 지워집니다."
+          title="켜면 지도를 클릭할 때마다 지금 표시 중인 결과의 그 지점 값이 단위와 함께 지도 위에 표시됩니다. 여러 지점을 계속 클릭해 동시에 비교할 수 있고, 이 버튼을 다시 누르면 전부 지워집니다. 다른 그리기·측정 도구는 함께 꺼집니다."
         >
           {inspectMode ? "지점값 확인 중 (클릭하면 종료)" : "지점값 확인"}
         </button>
         <button
           style={{ ...buttonStyle, background: "white", color: "#4a3d28", border: "1px solid #ddd0b2" }}
-          disabled={!processSummary || confidenceLoading}
+          disabled={!processSummary || confidenceLoading || sliceShown}
           onClick={() => handleGridConfidence()}
           title="자료점으로부터의 거리(같은 그리드 빈 공간 채우기 기준)를 바탕으로, 각 셀이 실제 자료에 얼마나 가까이 구속되어 있는지(1=자료점 바로 위, 0=보간 한계 지점)를 색으로 보여줍니다. 붉은/노란 구간은 보간에 크게 의존한 값이니 해석 시 주의하세요."
         >
-          {confidenceLoading ? "신뢰도 계산 중..." : activeTransform && activeTransform !== "none" ? `신뢰도 레이어 계산 (지금 보는 파생 그리드: ${activeTransform})` : "격자 신뢰도 레이어 계산"}
+          {confidenceLoading ? "신뢰도 계산 중..." : currentResult !== "none" && !sliceShown ? `신뢰도 레이어 계산 (지금 보는 파생 그리드: ${resultName(currentResult)})` : "격자 신뢰도 레이어 계산"}
         </button>
+        {sliceShown && (
+          <div data-testid="slice-no-confidence" style={{ color: "#8a7a5c" }}>
+            역산 단면에는 신뢰도 레이어가 없습니다 — 그리드나 파생 그리드를 표시한 뒤 계산하세요.
+          </div>
+        )}
         {confidenceOverlay && (
           <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <input type="checkbox" checked={showConfidenceOverlay} onChange={(e) => setShowConfidenceOverlay(e.target.checked)} />
@@ -282,7 +294,7 @@ export default function GriddingSection() {
         )}
         {confidenceOverlay?.low_fraction != null && (
           <div style={{ color: "#6b5c42" }}>
-            {confidenceOverlay.transform ? `파생 그리드(${confidenceOverlay.transform})` : "그리드"}에서 자료보다 보간에 더 기대는 셀: {(confidenceOverlay.low_fraction * 100).toFixed(1)}%
+            {confidenceOverlay.transform ? `파생 그리드(${resultName(confidenceOverlay.transform)})` : "그리드"}에서 자료보다 보간에 더 기대는 셀: {(confidenceOverlay.low_fraction * 100).toFixed(1)}%
             {confidenceOverlay.base_low_fraction != null && ` (원 그리드 ${(confidenceOverlay.base_low_fraction * 100).toFixed(1)}%)`}
           </div>
         )}

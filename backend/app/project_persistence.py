@@ -24,7 +24,7 @@ from magcore.source_removal import SourceRemoval
 from magcore.vector_layer import detect_vector_format, load_vector_layer
 from pyproj import Transformer
 from .bundle_frames import BundleFrameError, frame_from_bytes, frame_from_legacy_pickle, frame_to_bytes
-from .models import DisplayBoundaryRequest, ManualSmoothRequest, ProcessParams
+from .models import DisplayBoundaryRequest, InversionParams, ManualSmoothRequest, ProcessParams
 from .project_common import ProjectError, _as_job
 
 
@@ -272,6 +272,10 @@ class PersistenceMixin:
             "sensor_height": self.sensor_height.to_dict() if self.sensor_height is not None else None,
             "display_boundary_polygon": self.display_boundary_polygon,
             "dem_name": self.dem_name,
+            # the settings of the last inversion run: the screen puts the
+            # DEM geoid correction back from them, so a re-run after
+            # reopening does not quietly go back to 0
+            "inversion_params": self.inversion_params.model_dump() if self.inversion_params is not None else None,
             "has_base": self.base_raw is not None,
             # where the base record came from (an observatory, a folder of
             # its files) - without it a reopened project shows the record
@@ -329,6 +333,13 @@ class PersistenceMixin:
                 else:
                     self.dem_bytes = None
                     self.dem_name = None
+                # The inversion settings saved with the file - or none: the
+                # ones of the project this file is opened over are not its own.
+                try:
+                    saved_inversion_params = meta.get("inversion_params")
+                    self.inversion_params = InversionParams(**saved_inversion_params) if saved_inversion_params else None
+                except (TypeError, ValueError):
+                    self.inversion_params = None
 
                 self.geology_units = meta.get("geology_units") or []
                 self.geology_unit_next_id = meta.get("geology_unit_next_id", len(self.geology_units) + 1)
@@ -444,6 +455,16 @@ class PersistenceMixin:
             "inversion_restored": inversion_summary is not None,
             "inversion_summary": inversion_summary or None,
             "params": self.last_params.model_dump() if self.last_params is not None else None,
+            # The DEM this project holds, and the geoid correction the last
+            # inversion used with it: without them the screen showed "no
+            # DEM" (and asked for a flight height the run then ignored)
+            # while the saved DEM was in use, and re-ran with correction 0.
+            "dem_status": {"name": self.dem_name or "dem.tif"} if self.dem_bytes is not None else None,
+            "dem_geoid_offset_m": (
+                float(self.inversion_params.dem_geoid_offset_m) if self.inversion_params is not None else None
+            ),
+            # the heading calibration flight saved with the project
+            "heading_calibration_summary": self.heading_calibration_summary() or None,
             "reference_layers": self.reference_layer_descriptors(),
             # the repeatability test flight saved with the project, so its panel can analyse it again
             "repeatability_upload": (

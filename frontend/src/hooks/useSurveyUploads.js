@@ -10,7 +10,8 @@ import { isObservatoryFileName, observatoryCsvName, pickObservatoryFiles } from 
 // it returned and returns everything it declares.
 export default function useSurveyUploads(app) {
   const {
-    ensureProject, handleError, projectId, setBaseSummary, setDroneSummary, setError,
+    ensureProject, handleError, processSummary, projectId, setBaseSummary, setDroneSummary, setError,
+    setReprocessNotice,
   } = app;
 
   const [headingCalibrationSummary, setHeadingCalibrationSummary] = useState(null);
@@ -43,6 +44,8 @@ export default function useSurveyUploads(app) {
   const [baseTimeseries, setBaseTimeseries] = useState(null);
   const [baseTimeseriesLoading, setBaseTimeseriesLoading] = useState(false);
 
+  // Returns true when the flights were replaced (App then clears what was
+  // worked out on the old ones - the server already has).
   const handleUploadDrone = async (files) => {
     try {
       setError(null);
@@ -53,13 +56,23 @@ export default function useSurveyUploads(app) {
       // the base summary's flight-day coverage describes the flights it was
       // worked out against; the server sends it again for the new ones
       if (summary?.base_summary) setBaseSummary(summary.base_summary);
+      return true;
     } catch (e) {
       handleError(e);
+      return false;
     } finally {
       setDroneUploadProgress(null);
     }
   };
 
+  // Every way a base record is put in place ends here. The processed
+  // values on screen were corrected with the record that was there before
+  // (or with none): say so until processing is run again.
+  const noteBaseReplaced = () => {
+    if (processSummary) setReprocessNotice("베이스 자료가 바뀌었습니다 — 자료 처리를 다시 실행하세요. 지금 값에는 새 베이스가 반영되지 않았습니다.");
+  };
+
+  // Returns true when the base was replaced.
   const handleUploadBase = async (files) => {
     try {
       setError(null);
@@ -67,8 +80,11 @@ export default function useSurveyUploads(app) {
       const id = await ensureProject();
       const summary = await api.uploadBase(id, files, setBaseUploadProgress);
       setBaseSummary(summary);
+      noteBaseReplaced();
+      return true;
     } catch (e) {
       handleError(e);
+      return false;
     } finally {
       setBaseUploadProgress(null);
     }
@@ -88,6 +104,7 @@ export default function useSurveyUploads(app) {
       const id = await ensureProject();
       const summary = await api.uploadObservatoryFiles(id, files, setBaseUploadProgress);
       setBaseSummary(summary);
+      noteBaseReplaced();
       observatoryFolderRef.current = folderHandle;
       setObservatoryFolderName(folderHandle ? folderHandle.name : null);
       setObservatoryCsvNote(null);
@@ -110,6 +127,7 @@ export default function useSurveyUploads(app) {
       const id = await ensureProject();
       const summary = await api.fetchObservatoryFiles(id);
       setBaseSummary(summary);
+      noteBaseReplaced();
       observatoryFolderRef.current = null;       // nothing was read from a folder
       setObservatoryFolderName(null);
       setObservatoryCsvNote(null);
@@ -210,15 +228,19 @@ export default function useSurveyUploads(app) {
     }
   };
 
+  // Returns true when the base was replaced.
   const handleApplyIntermagnet = async () => {
     try {
       setIntermagnetError(null);
       setIntermagnetApplying(true);
       const summary = await api.applyIntermagnet(projectId);
       setBaseSummary(summary);
+      noteBaseReplaced();
       setIntermagnetPreview(null);
+      return true;
     } catch (e) {
       setIntermagnetError(e.message || String(e));
+      return false;
     } finally {
       setIntermagnetApplying(false);
     }
@@ -244,15 +266,19 @@ export default function useSurveyUploads(app) {
     }
   };
 
+  // Returns true when the base was replaced.
   const handleApplyNearestIntermagnet = async () => {
     try {
       setNearestIntermagnetError(null);
       setNearestIntermagnetApplying(true);
       const summary = await api.applyNearestIntermagnet(projectId);
       setBaseSummary(summary);
+      noteBaseReplaced();
       setNearestIntermagnetPreview(null);
+      return true;
     } catch (e) {
       setNearestIntermagnetError(e.message || String(e));
+      return false;
     } finally {
       setNearestIntermagnetApplying(false);
     }
@@ -299,7 +325,24 @@ export default function useSurveyUploads(app) {
     }
   };
 
+  // Another project is on screen: what was fetched, previewed or opened
+  // for the one before it goes. (The base and drone summaries, and the
+  // heading calibration flight, come with the project and are set by App.)
+  const resetSurveyUploads = () => {
+    observatoryFolderRef.current = null;
+    setObservatoryFolderName(null);
+    setObservatoryCsvNote(null);
+    setIntermagnetPreview(null);
+    setIntermagnetError(null);
+    setNearestIntermagnetPreview(null);
+    setNearestIntermagnetError(null);
+    setNearestIntermagnetHasResult(false);
+    setNearestIntermagnetComparison(null);
+    setBaseTimeseries(null);
+  };
+
   return {
+    resetSurveyUploads,
     headingCalibrationSummary, setHeadingCalibrationSummary, headingCalibrationUploadProgress,
     setHeadingCalibrationUploadProgress, nearestIntermagnetCsvFilename, setNearestIntermagnetCsvFilename,
     droneUploadProgress, setDroneUploadProgress, baseUploadProgress, setBaseUploadProgress,
