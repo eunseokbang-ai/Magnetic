@@ -128,8 +128,9 @@ class LineDetectionParams:
     # merge_continued_lines.
     merge_continued_lines: bool = True
     # Its own cross-track tolerance rather than sharing bridging's. Merging
-    # has further guards bridging does not - same travel direction, end to
-    # end along the line, little overlap - so it can afford to be less
+    # has further guards bridging does not - end to end along the line,
+    # little overlap (it does not compare travel direction: two halves
+    # flown in opposite directions still merge) - so it can afford to be less
     # tight here, and needs to be: the real interrupted line on the 2026-08
     # HaeNam block resumed 14.99 m off its own cross-track position, which
     # against bridging's 15 m limit merged only by a hundredth of a metre.

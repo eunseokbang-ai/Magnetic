@@ -19,8 +19,8 @@ KML details that matter: a Placemark may hold a MultiGeometry (Google
 Earth Pro writes several points under one placemark - the Andong drill
 holes arrived that way), coordinates are "lon,lat[,alt]" triples
 separated by whitespace, and the tags are in the KML namespace, so the
-parser matches on the local tag name only. A Polygon's outer ring is kept;
-inner rings (holes) are dropped. Nested Folders/Documents are walked.
+parser matches on the local tag name only. A Polygon keeps its outer ring
+and its inner rings (holes). Nested Folders/Documents are walked.
 """
 from __future__ import annotations
 

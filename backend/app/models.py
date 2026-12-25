@@ -238,9 +238,9 @@ class HeadingEffectCalibrationParams(BaseModel):
     # Std rather than peak-to-peak: a single held-out point near a sparse
     # region can spike p2p even for genuinely clean data, while std stays
     # stable and separates clean (~1 nT observed) from contaminated
-    # (~10 nT observed) calibration data by a wide margin. The compensation
-    # is still applied either way; this only affects the reported
-    # quality_pass flag, so the user can judge whether to trust it.
+    # (~10 nT observed) calibration data by a wide margin. A calibration
+    # that fails this is not applied: the lines keep their values and the
+    # summary reports applied=False with quality_pass=False (store.py).
     quality_threshold_nt: float = Field(3.0, gt=0)
 
 

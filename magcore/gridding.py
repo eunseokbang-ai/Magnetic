@@ -202,9 +202,10 @@ def grid_points(
     plain multiple of cell_size_m is usually far smaller than the gap
     between adjacent lines and leaves most of the survey block masked
     out). If left None (auto) and line_id is provided, the threshold is
-    computed per grid cell instead of as one project-wide constant - 60%
-    of the actual local gap between the two nearest distinct flight lines
-    at that exact location (see _local_line_gap_m) - so bowed/skewed
+    computed per grid cell instead of as one project-wide constant - 1.2
+    times (_INTERIOR_FILL_FRACTION) the actual local gap between the two
+    nearest distinct flight lines at that exact location (see
+    _local_line_gap_m) - so bowed/skewed
     lines or a stretch flown with locally wider spacing than the survey
     average still get filled correctly instead of leaving a gap in the
     middle of an otherwise-covered block. Falls back to a flat 2 cells
@@ -464,7 +465,7 @@ def _hull_extrapolation_mask(
     local-gap heuristic in _local_line_gap_m has no upper limit for a
     query point beyond a flight line's endpoint (its two nearest distinct
     lines end up roughly equidistant, both growing proportionally with how
-    far outside the survey the point is, so the "60% of local gap"
+    far outside the survey the point is, so the "1.2 x local gap"
     threshold never actually excludes it) - which without this cap
     produces unbounded triangular extrapolation fans radiating outward
     past line endpoints/corners. Bounding fill to the convex hull (plus a
