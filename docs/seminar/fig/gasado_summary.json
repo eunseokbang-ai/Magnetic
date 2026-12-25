@@ -1,0 +1,535 @@
+{
+ "code_version": "4c91671 (커밋된 HEAD의 사본)",
+ "run_at": "2026-12-25 18:25",
+ "n_files": 41,
+ "input": "GaSaDo/compensated/*.csv (헤딩 효과 보상한 41개 비행 파일) + GaSaDo/base_CYG/*.min (청양 1분값 4일)",
+ "upload": {
+  "n_points": 580450,
+  "time_range": [
+   "2026-11-03T03:19:52.300000",
+   "2026-11-12T05:54:34.700000"
+  ],
+  "lat_range": [
+   34.45863475,
+   34.49823356
+  ],
+  "lon_range": [
+   126.03149301,
+   126.07147727
+  ],
+  "mag_range": [
+   29969.98508071092,
+   67287.21095273829
+  ],
+  "n_duplicate_timestamps_removed": 0,
+  "n_invalid_coords_removed": 0,
+  "source_formats": [
+   "generic"
+  ],
+  "n_files_using_precompensated_mag": 41,
+  "n_files_total": 41,
+  "median_speed_mps": 3.207719073130019,
+  "sensor_labels": null,
+  "n_files_placeholder_date": 0,
+  "flight_dates": [
+   "2026-11-03",
+   "2026-11-10",
+   "2026-11-11",
+   "2026-11-12"
+  ]
+ },
+ "flight_dates": [
+  "2026-11-03",
+  "2026-11-10",
+  "2026-11-11",
+  "2026-11-12"
+ ],
+ "process": {
+  "n_points": 580450,
+  "n_lines": 74,
+  "n_kept": 454021,
+  "line_spacing_m": 49.97265116003109,
+  "heading_offset_nt": -0.1329745870410781,
+  "heading_offset_spread_nt": 1.1463103639954764,
+  "heading_applied": false,
+  "roughness_before_nt": 1.799087361327919,
+  "roughness_after_nt": 0.917509457328994,
+  "leveling_max_shift_nt": 3.256264800330721,
+  "noise_rms_4th_diff_nt": 0.014565435099078814,
+  "n_lines_flagged": 25,
+  "transit_runs_removed": 47,
+  "transit_length_removed_m": 8224.2,
+  "utm_epsg": 32652,
+  "inclination_deg": 50.960978736132056,
+  "declination_deg": -8.039486193045118,
+  "diurnal": {
+   "mode": "base_station",
+   "coverage_pct": 100.0,
+   "has_overlap": true,
+   "base_reference_value": 50662.33472702645,
+   "base_time_range": [
+    "2026-11-03 00:00:00",
+    "2026-11-12 23:59:00"
+   ],
+   "drone_time_range": [
+    "2026-11-03 03:19:52.300000",
+    "2026-11-12 05:54:34.700000"
+   ],
+   "n_extrapolated": 0,
+   "pct_extrapolated": 0.0
+  },
+  "despike": {
+   "enabled": true,
+   "n_spikes_removed": 16605,
+   "pct_spikes_removed": 2.8607115169265227
+  },
+  "line_resolution": {
+   "available": true,
+   "n_triples": 57,
+   "unresolved_pct": 33.0,
+   "line_spacing_m": 50.1,
+   "line_content_nt": 33.0,
+   "band_m": [
+    40.0,
+    600.0
+   ],
+   "source_distance_m": 34.3,
+   "spacing_over_distance": 1.46,
+   "recommended_spacing_m": 17.0,
+   "verdict": "측선 간격(50m)이 경계선상입니다 - 각 측선이 재는 값의 33%를 이웃 측선은 보지 못합니다. 그만큼은 격자가 '지어낸' 값이 되므로 파생그리드에 측선방향 줄무늬로 남습니다. 스펙트럼으로 추정한 센서-이상대 거리는 약 34m로, 이상대가 그 정도 규모로 퍼져 보인다는 뜻입니다. 이를 격자에 제대로 담으려면 측선 간격이 그 절반인 17m 이하여야 합니다 (현재 간격은 1.5배)."
+  },
+  "anomaly_stats": {
+   "min": -451.91089808998606,
+   "max": 598.7818698357588,
+   "mean": -82.14145293502187,
+   "std": 75.28242608744647
+  }
+ },
+ "transit": {
+  "enabled": true,
+  "n_removed": 47,
+  "n_points_removed": 8092,
+  "length_removed_m": 8224.2,
+  "n_suspect": 0
+ },
+ "exclusion_reasons": {
+  "측선 자료": 454021,
+  "takeoff_ramp": 52318,
+  "landing_ramp": 51305,
+  "off_azimuth_turn": 9798,
+  "transit": 8092,
+  "overlap_duplicate": 1914,
+  "turn_buffer": 1625,
+  "short_line": 1076,
+  "takeoff_landing_or_low_speed": 301
+ },
+ "compare_raw_files_no_leveling": {
+  "n_points": 580450,
+  "n_lines": 74,
+  "n_kept": 454003,
+  "line_spacing_m": 49.975791336997645,
+  "heading_offset_nt": 6.030029125861587,
+  "heading_offset_spread_nt": 1.405775258089921,
+  "heading_applied": false,
+  "roughness_before_nt": null,
+  "roughness_after_nt": null,
+  "leveling_max_shift_nt": null,
+  "noise_rms_4th_diff_nt": 0.01663941929372295,
+  "n_lines_flagged": 27,
+  "transit_runs_removed": 47,
+  "transit_length_removed_m": 8224.2
+ },
+ "compare_raw_files_default": {
+  "n_points": 580450,
+  "n_lines": 74,
+  "n_kept": 454003,
+  "line_spacing_m": 49.975791336997645,
+  "heading_offset_nt": 6.030029125861587,
+  "heading_offset_spread_nt": 1.405775258089921,
+  "heading_applied": false,
+  "roughness_before_nt": 11.907395558307599,
+  "roughness_after_nt": 2.3361378930987464,
+  "leveling_max_shift_nt": 7.327748153590808,
+  "noise_rms_4th_diff_nt": 0.01663941929372295,
+  "n_lines_flagged": 27,
+  "transit_runs_removed": 47,
+  "transit_length_removed_m": 8224.2
+ },
+ "compare_no_base": {
+  "n_points": 580450,
+  "n_lines": 74,
+  "n_kept": 454021,
+  "line_spacing_m": 49.97265116003109,
+  "heading_offset_nt": -0.25812811738622576,
+  "heading_offset_spread_nt": 1.6414262096329448,
+  "heading_applied": false,
+  "roughness_before_nt": 2.534837953294982,
+  "roughness_after_nt": 1.1193397467487134,
+  "leveling_max_shift_nt": 3.6265412638224124,
+  "noise_rms_4th_diff_nt": 0.014565435099078814,
+  "n_lines_flagged": 25,
+  "transit_runs_removed": 47,
+  "transit_length_removed_m": 8224.2
+ },
+ "compare_transit_exclusion_off": {
+  "n_points": 580450,
+  "n_lines": 90,
+  "n_kept": 461127,
+  "line_spacing_m": 48.63516833912581,
+  "heading_offset_nt": -0.11827175825101266,
+  "heading_offset_spread_nt": 1.210745431137004,
+  "heading_applied": false,
+  "roughness_before_nt": 6.647283967696198,
+  "roughness_after_nt": 2.3267154662855436,
+  "leveling_max_shift_nt": 48.517120892448155,
+  "noise_rms_4th_diff_nt": 0.5883926720955183,
+  "n_lines_flagged": 34,
+  "transit_runs_removed": 0,
+  "transit_length_removed_m": 0.0
+ },
+ "cheongyang": {
+  "type": "observatory_files",
+  "station_name": "Cheongyang",
+  "iaga_code": "CYG",
+  "lat": 36.37,
+  "lon": 126.854,
+  "n_files_read": 4,
+  "days": [
+   {
+    "scalar_disagreement": null,
+    "n_filled_from_vector": 0,
+    "date": "2026-11-03",
+    "file": "cyg20261103pmin.min",
+    "n_points": 1440,
+    "interval_seconds": 60.0,
+    "coverage_frac": 1.0,
+    "data_type": "Provisional"
+   },
+   {
+    "scalar_disagreement": null,
+    "n_filled_from_vector": 0,
+    "date": "2026-11-10",
+    "file": "cyg20261110pmin.min",
+    "n_points": 1440,
+    "interval_seconds": 60.0,
+    "coverage_frac": 1.0,
+    "data_type": "Provisional"
+   },
+   {
+    "scalar_disagreement": {
+     "p95_nt": 5.513431818382738,
+     "max_nt": 9.520964542702131
+    },
+    "n_filled_from_vector": 0,
+    "date": "2026-11-11",
+    "file": "cyg20261111pmin.min",
+    "n_points": 1440,
+    "interval_seconds": 60.0,
+    "coverage_frac": 1.0,
+    "data_type": "Provisional"
+   },
+   {
+    "scalar_disagreement": null,
+    "n_filled_from_vector": 0,
+    "date": "2026-11-12",
+    "file": "cyg20261112pmin.min",
+    "n_points": 1440,
+    "interval_seconds": 60.0,
+    "coverage_frac": 1.0,
+    "data_type": "Provisional"
+   }
+  ],
+  "files_not_used": [],
+  "files_skipped": [],
+  "distance_from_survey_km": 222.44743781724978
+ },
+ "cheongyang_flight_coverage": [
+  {
+   "date": "2026-11-03",
+   "covered_frac": 1.0
+  },
+  {
+   "date": "2026-11-10",
+   "covered_frac": 1.0
+  },
+  {
+   "date": "2026-11-11",
+   "covered_frac": 1.0
+  },
+  {
+   "date": "2026-11-12",
+   "covered_frac": 1.0
+  }
+ ],
+ "sensor_height": {
+  "applied": true,
+  "model": {
+   "mean_m": 9.638338535070421,
+   "sill_m2": 78.63576982181756,
+   "tau_min": 27.84800764243426,
+   "fitted": true,
+   "n_checks": 74
+  },
+  "resting_offset_m": 0.0,
+  "terrain_name": "dsm.tif",
+  "n_checks": 75,
+  "n_checks_used": 74,
+  "n_checks_excluded": {
+   "sea_level": 1
+  },
+  "excluded_labels": {
+   "sea_level": "지형 자료가 그 지점을 해수면(0 m)으로 봄"
+  },
+  "n_flights": 41,
+  "flights_without_checks": [],
+  "check_error_m": {
+   "median": 9.64,
+   "min": -10.23,
+   "max": 26.97
+  },
+  "correction_on_lines_m": {
+   "median": 9.13,
+   "min": -8.06,
+   "max": 26.03
+  },
+  "sigma_on_lines_m": {
+   "median": 5.1,
+   "p95": 6.07,
+   "max": 7.03
+  },
+  "uncorrected_rms_m": 13.1,
+  "validation": [
+   {
+    "exclude_within_min": 0.0,
+    "n": 74,
+    "rms_uncorrected_m": 12.19,
+    "rms_mean_only_m": 8.27,
+    "rms_kriged_m": 3.04
+   },
+   {
+    "exclude_within_min": 5.0,
+    "n": 74,
+    "rms_uncorrected_m": 12.19,
+    "rms_mean_only_m": 8.27,
+    "rms_kriged_m": 6.66
+   }
+  ],
+  "height_above_terrain_m": {
+   "n": 20238,
+   "before_median": 55.4,
+   "after_median": 45.8,
+   "after_p5": 32.4,
+   "after_p95": 66.5
+  }
+ },
+ "geoid_separation_m": 19.17,
+ "inversion": {
+  "n_obs": 1884,
+  "n_active_cells": 11116,
+  "rms_misfit_nt": 5.023117574729629,
+  "iterations": 6,
+  "data_support": {
+   "n_columns": 3111,
+   "n_columns_with_data": 1884,
+   "coverage_frac": 0.6055930568948891,
+   "padding_cells": 3.0,
+   "n_padding_columns": 435,
+   "padding_model_share": 0.2640063229014424,
+   "note": "모델(자화율×부피)의 26%가 자료 밖 여유 띠에 있습니다. 탐사 범위 가장자리의 이상이 범위 밖 원천으로 설명되고 있다는 뜻으로, 가장자리 근처의 결과는 조심해서 읽어야 합니다."
+  },
+  "n_layers": 16,
+  "obs_cell_size_m": 72.5524156346412,
+  "depth_extent_m": 302.4087131071447,
+  "cell_size_m": 72.5524156346412,
+  "depth_growth_factor": 1.15,
+  "elevation_range_m": [
+   -104.31904902779013,
+   173.29378833912395
+  ],
+  "field": {
+   "inclination_deg": 50.960978736132056,
+   "declination_deg": -8.039486193045118,
+   "field_intensity_nt": 49949.52844554899
+  },
+  "susceptibility_stats": {
+   "min": 7.482498438291172e-08,
+   "max": 1.0,
+   "mean": 0.08998493780356913,
+   "std": 0.1180589071131013
+  },
+  "used_dem": true,
+  "sensor_height": {
+   "corrected": true,
+   "sigma_median_m": 5.1,
+   "note": null
+  },
+  "regional_removal": {
+   "method": "level",
+   "level_nt": -95.00317360659466,
+   "min_nt": -95.00317360659466,
+   "max_nt": -95.00317360659466,
+   "data_median_before_nt": -95.00317360659466,
+   "data_median_after_nt": 7.105427357601002e-15,
+   "data_std_nt": 63.98730209423614
+  },
+  "regional_warning": null,
+  "auto_params": true,
+  "source_depth_estimate_m": 75.60217827678618,
+  "resolution_warning": "선택된 격자 크기(73m)가 측선 간격(50m)보다 큽니다 - 조사 영역이 넓어 계산량 상한(51x61점 관측 격자) 때문에 해상도가 낮아진 것으로, 측선 자료가 가진 만큼의 해상도를 다 살리지 못합니다. 더 세밀한 결과가 필요하면 관심 영역만 잘라서(예: 측선 일부만 남기고 나머지를 수동 제외) 다시 처리하거나, 자동 설정을 끄고 격자 크기를 직접 줄여보세요(실행 시간이 늘어납니다).",
+  "regularization_strength_used": 41.98042925663984,
+  "auto_regularization": true,
+  "assumed_noise_nt": 5.0,
+  "depth_resolution_warning": null,
+  "geology_reference_used": false,
+  "geology_reference_coverage": null,
+  "n_geology_units": 0,
+  "remanence_check": {
+   "available": true,
+   "n_checked": 6,
+   "n_remanent": 2,
+   "n_unclear": 3,
+   "sources": [
+    {
+     "rank": 1,
+     "lat": 34.49119825447461,
+     "lon": 126.06420044337872,
+     "peak_anomaly_nt": 505.60480555226695,
+     "angle_from_induced_deg": 26.3,
+     "improvement": 0.278,
+     "verdict": "unclear",
+     "label": "판단 보류"
+    },
+    {
+     "rank": 2,
+     "lat": 34.48873703781417,
+     "lon": 126.04619835868756,
+     "peak_anomaly_nt": 453.69940779058027,
+     "angle_from_induced_deg": 72.0,
+     "improvement": 0.31,
+     "verdict": "remanent",
+     "label": "잔류자화 강함"
+    },
+    {
+     "rank": 3,
+     "lat": 34.49553399634084,
+     "lon": 126.0478626667245,
+     "peak_anomaly_nt": -326.34204024711295,
+     "angle_from_induced_deg": 84.6,
+     "improvement": 0.376,
+     "verdict": "remanent",
+     "label": "잔류자화 강함"
+    },
+    {
+     "rank": 4,
+     "lat": 34.493566861855925,
+     "lon": 126.05500461549614,
+     "peak_anomaly_nt": 214.2316982227463,
+     "angle_from_induced_deg": 37.5,
+     "improvement": 0.201,
+     "verdict": "unclear",
+     "label": "판단 보류"
+    },
+    {
+     "rank": 5,
+     "lat": 34.48767759763463,
+     "lon": 126.04895576198766,
+     "peak_anomaly_nt": 260.40445522929076,
+     "angle_from_induced_deg": 44.5,
+     "improvement": 0.049,
+     "verdict": "unclear",
+     "label": "판단 보류"
+    },
+    {
+     "rank": 6,
+     "lat": 34.490514270882734,
+     "lon": 126.04518360401528,
+     "peak_anomaly_nt": -342.4152805133782,
+     "angle_from_induced_deg": 24.7,
+     "improvement": 0.073,
+     "verdict": "induced",
+     "label": "유도자화에 가까움"
+    }
+   ],
+   "warning": "가장 강한 이상 6곳 중 2곳의 자화 방향이 현재 지자기장 방향과 72~85° 어긋납니다(잔류자화). 이 역산은 유도자화만 가정하므로 그 주변에서는 자화율의 크기·위치·심도를 믿기 어렵습니다. 잔류자화를 띤 암체일 수도, 인공 구조물일 수도 있습니다 - 구조물이라면 7-1에서 제거한 뒤 다시 역산하세요."
+  },
+  "seconds": 21.0
+ },
+ "manual_base_table_nt": {
+  "기준국 없음": 2.53,
+  "청양 단독 (222 km)": 1.8,
+  "청양+가노야 위도 비례 혼합": 1.8,
+  "가노야 단독 (564 km)": 1.93,
+  "가노야+가키오카 +메만베쓰": 1.92,
+  "앱의 주변 관측소 합성": 2.1
+ },
+ "product_vs_this_run": {
+  "note": "납품 격자(product/anomaly_10m.tif)와 이 스크립트가 같은 설정(10 m, 선형)으로 만든 격자의 차",
+  "rms_nt": 3.8379155376328837,
+  "max_abs_nt": 74.81161499023438,
+  "product_range_nt": [
+   -369.3346862792969,
+   448.609375
+  ]
+ },
+ "cheongyang_f_vs_xyz": {
+  "20261103": {
+   "p95_abs_deviation_nt": 0.15522917882772164,
+   "max_abs_deviation_nt": 0.2022064173943363
+  },
+  "20261110": {
+   "p95_abs_deviation_nt": 0.17073906927980714,
+   "max_abs_deviation_nt": 0.25497322265800904
+  },
+  "20261111": {
+   "p95_abs_deviation_nt": 5.513431818382738,
+   "max_abs_deviation_nt": 9.520964542702131
+  },
+  "20261112": {
+   "p95_abs_deviation_nt": 0.12048392427386714,
+   "max_abs_deviation_nt": 0.1606379907207156
+  }
+ },
+ "base_table_check_this_run": {
+  "기준국 없음": 2.534837953294982,
+  "청양 단독": 1.799087361327919
+ },
+ "heading": {
+  "raw_offset_nt": 6.030029125861587,
+  "raw_offset_spread_nt": 1.405775258089921,
+  "raw_roughness_before_leveling_nt": 11.907395558307599,
+  "compensated_offset_nt": -0.1329745870410781,
+  "compensated_roughness_before_leveling_nt": 1.799087361327919
+ },
+ "sensor_height_sigma_on_samples_m": {
+  "median": 4.86598487999495,
+  "correction_median_m": 9.233181221356318
+ },
+ "gap_rule": {
+  "line_spacing_m": 49.97265116003109,
+  "rule": "측선 간격의 2.4배보다 넓은 공백은 가운데부터 비움",
+  "측선을 모두 쓴 격자": {
+   "blank_cells": 0,
+   "blank_width_m": 0.0
+  },
+  "측선 1개가 500 m 빠짐 (틈 100 m): 메운다": {
+   "blank_cells": 0,
+   "blank_width_m": 0.0
+  },
+  "측선 3개가 500 m 빠짐 (틈 200 m): 가운데를 비운다": {
+   "blank_cells": 264,
+   "blank_width_m": 80.0
+  }
+ },
+ "inversion_figure": {
+  "layer_index": 15,
+  "layer_depth_m": 280.32660649167195,
+  "residual_rms_nt": 5.023117574729629,
+  "z_centers_m": [
+   173.29378833912395,
+   167.45918472089448,
+   160.74939055993062
+  ],
+  "note": "빨간 원: 잔류자화 확인이 지목한 이상"
+ },
+ "figures_failed": []
+}

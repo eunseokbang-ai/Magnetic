@@ -1,0 +1,19 @@
+{
+ "code_version": "4c91671 (커밋된 HEAD의 사본)",
+ "run_at": "2026-12-25 18:46",
+ "synthetic": "backend/tests/synthetic_hill_survey.py (측선 50 m, 대지 고도 50 m, 지형 기복 ±30 m, 잡음 0.3 nT)",
+ "n_points": 10521,
+ "altitude_range_m": [
+  20.75216263454529,
+  79.24783736545471
+ ],
+ "z_ref_m": 50.0,
+ "rms_error_before_nt": 7.073472763275422,
+ "rms_error_after_nt": 0.43215827432132975,
+ "ratio": 0.06109562993796215,
+ "max_abs_error_before_nt": 21.72305407930743,
+ "max_abs_error_after_nt": 2.252213082308387,
+ "fit_rms_nt": 0.14200208404825515,
+ "n_layers": 3,
+ "fit_seconds": 2.0
+}

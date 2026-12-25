@@ -1,12 +1,42 @@
 {
+ "code_version": "8b000e6 + 작업 트리의 미커밋 변경",
+ "run_at": "2026-12-25 18:51",
  "n_files": 18,
+ "process_request": {
+  "filter_cutoff_hz": 1.0,
+  "line_params": {},
+  "diurnal_params": {
+   "time_offset_seconds": 0.0,
+   "reference": "mean"
+  },
+  "heading_correction": {
+   "enabled": true,
+   "quiet_percentile": 40.0
+  }
+ },
+ "grid_request": {
+  "value": "anomaly",
+  "cell_size_m": 5.0
+ },
+ "grid_settings": {
+  "cell_size_m": 5.0,
+  "method": "linear (기본값)",
+  "along_line_smooth": true,
+  "max_distance_m": "자동",
+  "regional_removal": "none"
+ },
+ "grid_notes": {
+  "cell_size_guideline_warning": "셀 크기(5.0m)가 측선 간격(99.5m)에 비해 너무 작습니다 - 가이드라인 권장 비율(측선 간격의 1/4~1/5)보다 촘촘해 측선 사이 보간이 실제로 뒷받침하지 못하는 디테일이 만들어질 위험이 있습니다."
+ },
  "drone": {
   "n_points": 266672,
   "n_duplicate_timestamps_removed": 0,
   "n_invalid_coords_removed": 0,
   "n_files_using_precompensated_mag": 0,
   "n_files_total": 18,
-  "median_speed_mps": 4.137932664173123
+  "median_speed_mps": 4.137932664173123,
+  "sensor_labels": null,
+  "n_files_placeholder_date": 0
  },
  "intermagnet": {
   "stations": [
@@ -61,14 +91,14 @@
  },
  "process": {
   "n_points": 266672,
-  "n_lines": 41,
-  "n_kept": 215161,
-  "n_excluded_auto": 51511,
-  "line_spacing_m": 99.10465972323436,
+  "n_lines": 37,
+  "n_kept": 212609,
+  "n_excluded_auto": 54063,
+  "line_spacing_m": 99.51171573676402,
   "utm_epsg": 32652,
   "dominant_azimuth_deg": 89.0,
-  "inclination_deg": 53.04445522450804,
-  "declination_deg": -8.820927659244255,
+  "inclination_deg": 53.044455224496375,
+  "declination_deg": -8.820927659196425,
   "despike": {
    "enabled": true,
    "n_spikes_removed": 5156,
@@ -78,38 +108,36 @@
    "measured": true,
    "applied": false,
    "reason": null,
-   "offset_nt": 3.3989395929411863,
-   "n_matched_pairs": 877,
-   "n_quiet_pairs": 351,
+   "offset_nt": 3.154509805225428,
+   "n_matched_pairs": 853,
+   "n_quiet_pairs": 341,
    "method": "local_plane",
-   "offset_spread_nt": 5.730926516217642,
-   "residual_nt": 9.936707647058675,
+   "offset_spread_nt": 5.282400624991275,
+   "residual_nt": 9.134199634255964,
    "warnings": [
-    "구역별 헤딩 오프셋의 산포(5.73nT)가 추정값(3.40nT)보다 큽니다 - 헤딩 오차가 아니라 측선별 레벨 오차일 가능성이 높으니 통계적 레벨링을 함께 쓰세요."
+    "구역별 헤딩 오프셋의 산포(5.28nT)가 추정값(3.15nT)보다 큽니다 - 헤딩 오차가 아니라 측선별 레벨 오차일 가능성이 높으니 통계적 레벨링을 함께 쓰세요."
    ]
   },
   "statistical_leveling": {
    "applied": true,
    "reason": null,
-   "n_lines": 41,
-   "n_pairs": 37,
+   "n_lines": 37,
+   "n_pairs": 36,
    "trend_window_lines": 9,
-   "max_shift_nt": 24.241932281500272,
-   "rms_shift_nt": 7.855770457328868,
-   "roughness_before_nt": 12.34177405324907,
-   "roughness_after_nt": 3.821019932434473,
-   "warnings": [
-    "인접 측선 40쌍 중 37쌍만 비교할 수 있었습니다 - 겹치지 않는 측선 구간이 있어 일부 측선은 이웃을 통해 간접적으로만 보정됩니다."
-   ]
+   "max_shift_nt": 17.019706316154117,
+   "rms_shift_nt": 6.474139801379824,
+   "roughness_before_nt": 11.509323020441142,
+   "roughness_after_nt": 2.846506024007433,
+   "warnings": []
   },
   "diurnal": {
    "mode": "base_station",
    "coverage_pct": 100.0,
    "has_overlap": true,
-   "base_reference_value": 50664.6561867712,
+   "base_reference_value": 50664.65773639724,
    "base_time_range": [
-    "2026-10-28 00:01:00",
-    "2026-10-29 23:58:00"
+    "2026-10-28 00:00:00",
+    "2026-10-29 23:59:00"
    ],
    "drone_time_range": [
     "2026-10-28 05:13:13.300000",
@@ -119,99 +147,354 @@
    "pct_extrapolated": 0.0
   },
   "anomaly_stats": {
-   "min": -1373.6540027955407,
-   "max": 1740.9904891843464,
-   "mean": 17.69422652265539,
-   "std": 469.72987310374435
+   "min": -1376.6768097851125,
+   "max": 1741.4842060721187,
+   "mean": 21.196910313203364,
+   "std": 471.14316951259985
   },
   "tmi_stats": {
-   "min": 49081.62839923886,
-   "max": 52191.33211290834,
-   "mean": 50469.798113107405,
-   "std": 467.67402512706036
+   "min": 49078.605592249296,
+   "max": 52191.825829796115,
+   "mean": 50473.221798433275,
+   "std": 469.0992928579429
+  },
+  "line_resolution": {
+   "available": true,
+   "n_triples": 34,
+   "unresolved_pct": 42.0,
+   "line_spacing_m": 99.6,
+   "line_content_nt": 140.4,
+   "band_m": [
+    40.0,
+    600.0
+   ],
+   "source_distance_m": 38.2,
+   "spacing_over_distance": 2.6,
+   "recommended_spacing_m": 19.0,
+   "verdict": "측선 간격(100m)이 경계선상입니다 - 각 측선이 재는 값의 42%를 이웃 측선은 보지 못합니다. 그만큼은 격자가 '지어낸' 값이 되므로 파생그리드에 측선방향 줄무늬로 남습니다. 스펙트럼으로 추정한 센서-이상대 거리는 약 38m로, 이상대가 그 정도 규모로 퍼져 보인다는 뜻입니다. 이를 격자에 제대로 담으려면 측선 간격이 그 절반인 19m 이하여야 합니다 (현재 간격은 2.6배)."
+  },
+  "striping": {
+   "available": true,
+   "n_lines": 37,
+   "line_level_jitter_nt": 11.509,
+   "signal_range_nt": 1606.136,
+   "stripe_ratio_pct": 0.72
   }
+ },
+ "transit": {
+  "enabled": true,
+  "n_removed": 11,
+  "n_points_removed": 2200,
+  "length_removed_m": 2110.9,
+  "n_suspect": 1
+ },
+ "exclusion_reasons": {
+  "측선 자료": 212609,
+  "landing_ramp": 23484,
+  "takeoff_ramp": 19327,
+  "off_azimuth_turn": 8362,
+  "transit": 2200,
+  "turn_buffer": 642,
+  "short_line": 44,
+  "takeoff_landing_or_low_speed": 4
  },
  "noise_qc": {
   "available": true,
   "sample_rate_hz": 10.0,
   "reference_threshold_4th_diff_nt": 0.1,
-  "overall_rms_4th_diff_nt": 0.43263403338636086,
-  "overall_rms_8th_diff_nt": 0.41811228398258876,
-  "n_lines_flagged": 7
+  "overall_rms_4th_diff_nt": 0.036494401206402335,
+  "overall_rms_8th_diff_nt": 0.03526596957274264,
+  "n_lines_flagged": 1,
+  "median_line_rms_4th_diff_nt": 0.0003649185640202892
+ },
+ "compare_transit_exclusion_off": {
+  "n_lines": 41,
+  "n_kept": 215161,
+  "noise_rms_4th_diff_nt": 0.43263403338636985,
+  "n_lines_flagged": 7,
+  "roughness_before_nt": 12.348831576979324,
+  "roughness_after_nt": 4.794763753651114,
+  "transit_runs_removed": 0,
+  "transit_length_removed_m": 0.0
+ },
+ "compare_statistical_leveling_off": {
+  "n_lines": 37,
+  "n_kept": 212609,
+  "noise_rms_4th_diff_nt": 0.036494401206402335,
+  "n_lines_flagged": 1,
+  "roughness_before_nt": null,
+  "roughness_after_nt": null,
+  "transit_runs_removed": 11,
+  "transit_length_removed_m": 2110.9
+ },
+ "confidence": {
+  "grid": {
+   "low_fraction": 0.0316,
+   "base_low_fraction": null,
+   "cell_size_m": 5.0,
+   "stats": {
+    "min": 0.15646676619017863,
+    "max": 0.9999413352767139,
+    "mean": 0.77352048184288,
+    "std": 0.14370560214843342
+   }
+  },
+  "rtp": {
+   "low_fraction": 0.0323,
+   "base_low_fraction": 0.0316,
+   "cell_size_m": 5.0,
+   "stats": {
+    "min": 0.08818441041830502,
+    "max": 0.9663705240650761,
+    "mean": 0.7708446526957754,
+    "std": 0.1315920964683874
+   }
+  },
+  "1vd": {
+   "low_fraction": 0.0317,
+   "base_low_fraction": 0.0316,
+   "cell_size_m": 5.0,
+   "stats": {
+    "min": 0.15821098037443612,
+    "max": 0.9718896029750056,
+    "mean": 0.7717414956098277,
+    "std": 0.13395425922364576
+   }
+  },
+  "as": {
+   "low_fraction": 0.0361,
+   "base_low_fraction": 0.0316,
+   "cell_size_m": 5.0,
+   "stats": {
+    "min": 0.10009783229722723,
+    "max": 0.9620043471903671,
+    "mean": 0.7691242782596238,
+    "std": 0.13488962969888235
+   }
+  }
+ },
+ "survey_design": {
+  "source_distance_m": 38.2,
+  "product": "first_derivative",
+  "product_label": "1차 미분 산출물 (구배·해석신호·틸트)",
+  "alias_tolerance": 0.05,
+  "line_spacing_m": 38.1,
+  "spacing_over_distance": 1.0,
+  "spacing_by_product": {
+   "field": 80.1,
+   "first_derivative": 38.1,
+   "second_derivative": 26.2
+  },
+  "tie_line_spacing_m": 381.0,
+  "anomaly_width_m": 38.2,
+  "along_line_sample_m": 0.5,
+  "samples_per_anomaly_width": 76.4,
+  "warnings": []
+ },
+ "flight_plan": {
+  "utm_epsg": 32652,
+  "azimuth_deg": 0.0,
+  "line_spacing_m": 38.0,
+  "tie_spacing_m": 380.0,
+  "n_survey_lines": 100,
+  "n_tie_lines": 8,
+  "has_repeat_line": true,
+  "length_m": {
+   "survey": 239229.0,
+   "tie": 23245.0,
+   "repeat": 2121.0,
+   "total": 264595.0
+  },
+  "area_km2": 8.8094,
+  "n_sorties": 48,
+  "flight_time_min": 918.3,
+  "warnings": []
+ },
+ "report": {
+  "pdf_bytes": 810029,
+  "docx_bytes": 609898,
+  "html_bytes": 791304,
+  "pdf_pages": 8
+ },
+ "qc_certificate": {
+  "criteria": [
+   {
+    "name": "자력 노이즈 수준 (4차 차분 RMS)",
+    "unit": "nT",
+    "value": 0.036494401206402335,
+    "threshold": 0.2,
+    "status": "pass",
+    "detail": "샘플링 주파수(10.0Hz 기준) 참고 임계값의 2.0배 이내인지 확인 (노이즈가 유독 심한 측선 1개 개별 플래그됨)"
+   },
+   {
+    "name": "반복측선 재현성 (1-sigma)",
+    "unit": "nT",
+    "value": null,
+    "threshold": null,
+    "status": "not_evaluated",
+    "detail": "반복측선 분석을 아직 실행하지 않았거나 반복 구간이 없습니다. 재비행 구간 비교를 실행하면 자동 반영됩니다."
+   },
+   {
+    "name": "헤딩효과 캘리브레이션 교차검증",
+    "unit": "",
+    "value": null,
+    "threshold": "PASS",
+    "status": "not_evaluated",
+    "detail": "헤딩효과 캘리브레이션이 켜져 있지 않거나 적용되지 않았습니다."
+   },
+   {
+    "name": "샘플링 간격 계약기준 초과 비율",
+    "unit": "%",
+    "value": 0.0004704288429332179,
+    "threshold": 5.0,
+    "status": "pass",
+    "detail": "허용거리 20.0m를 넘는 연속 포인트 간격 1건"
+   },
+   {
+    "name": "파일간 DC 레벨 오프셋",
+    "unit": "",
+    "value": null,
+    "threshold": "이상 없음",
+    "status": "not_evaluated",
+    "detail": "18개 파일 중 같은 곳을 겹쳐 난 파일이 없어 비교할 수 없습니다."
+   },
+   {
+    "name": "자동 제외 자료 비율",
+    "unit": "%",
+    "value": 20.27321953560929,
+    "threshold": 30.0,
+    "status": "pass",
+    "detail": "이착륙/터닝/스웨이/중복측선 등으로 자동 제외된 포인트 54,063개 / 전체 266,672개"
+   }
+  ],
+  "n_pass": 3,
+  "n_fail": 0,
+  "n_not_evaluated": 3,
+  "overall_status": "pass"
+ },
+ "geosoft_xyz_head": [
+  "/ DroneMag Studio - EPSG:32652 (WGS 84 / UTM zone 52N)",
+  "/             X              Y     LATITUDE    LONGITUDE  ANOMALY_NT      TMI_NT     ALT_M     TIME_S",
+  "Line 1",
+  "     452773.09     4043569.55   36.5363493  128.4724062     -92.612   50370.619    156.93   18968.40",
+  "     452773.09     4043569.32   36.5363472  128.4724062     -92.514   50370.718    156.86   18968.50",
+  "     452773.10     4043569.09   36.5363452  128.4724063     -92.392   50370.840    156.78   18968.60"
+ ],
+ "cheongyang_only": {
+  "source": {
+   "type": "observatory_files",
+   "station_name": "Cheongyang",
+   "iaga_code": "CYG",
+   "lat": 36.37,
+   "lon": 126.854,
+   "n_files_read": 2,
+   "files_not_used": [],
+   "files_skipped": [],
+   "downloaded": true,
+   "dates_not_available": [],
+   "distance_from_survey_km": 147.6025692485422
+  },
+  "n_lines": 37,
+  "n_kept": 212609,
+  "noise_rms_4th_diff_nt": 0.036494401206402335,
+  "n_lines_flagged": 1,
+  "roughness_before_nt": 11.539177990700097,
+  "roughness_after_nt": 2.7986880323228793,
+  "transit_runs_removed": 11,
+  "transit_length_removed_m": 2110.9,
+  "base_difference_during_survey_nt": {
+   "rms": 0.4291022719160345,
+   "max_abs": 1.1968253613421256
+  }
  },
  "grids": {
   "grid": {
    "shape": [
     575,
-    736
+    703
    ],
    "crs": "EPSG:32652",
-   "min": -1228.8897705078125,
-   "max": 1602.913330078125
+   "min": -1231.1287841796875,
+   "max": 1602.3175048828125
   },
   "rtp": {
    "shape": [
     575,
-    736
+    703
    ],
    "crs": "EPSG:32652",
-   "min": -514.833740234375,
-   "max": 1620.7489013671875
+   "min": -533.23974609375,
+   "max": 1620.5103759765625
   },
   "as": {
    "shape": [
     575,
-    736
+    703
    ],
    "crs": "EPSG:32652",
-   "min": 0.022168010473251343,
-   "max": 19.097749710083008
+   "min": 0.040634579956531525,
+   "max": 19.06151008605957
   },
   "thdr": {
    "shape": [
     575,
-    736
+    703
    ],
    "crs": "EPSG:32652",
    "min": 0.0,
-   "max": 14.829288482666016
+   "max": 14.784262657165527
   },
   "1vd": {
    "shape": [
     575,
-    736
+    703
    ],
    "crs": "EPSG:32652",
-   "min": -12.533086776733398,
-   "max": 18.723045349121094
+   "min": -12.578963279724121,
+   "max": 18.689102172851562
   },
   "tilt": {
    "shape": [
     575,
-    736
+    703
    ],
    "crs": "EPSG:32652",
-   "min": -88.03744506835938,
-   "max": 85.65550231933594
+   "min": -89.07159423828125,
+   "max": 85.69158172607422
   },
   "upward_continuation": {
    "shape": [
     575,
-    736
+    703
    ],
    "crs": "EPSG:32652",
-   "min": -807.9428100585938,
-   "max": 1105.7529296875
+   "min": -808.9615478515625,
+   "max": 1108.71875
   }
  },
  "euler": {
-  "n_solutions": 2428,
-  "depth_median_m": 59.81380955898203,
+  "cell_size_m": 5.0,
+  "structural_index": 1.0,
+  "window_size_m": 100.0,
+  "n_solutions": 2004,
+  "depth_median_m": 66.64608995248273,
   "depth_stats": {
-   "min": 1.384929878404364,
-   "max": 512.8574016229832,
-   "mean": 61.3668473737985,
-   "std": 43.342994739638215
-  }
- }
+   "min": 0.5591409681364894,
+   "max": 274.47035134700127,
+   "mean": 69.2420748847622,
+   "std": 39.009122636127344
+  },
+  "n_low_confidence": 70,
+  "low_confidence_threshold": 0.5,
+  "altitude_warning": "측점 고도가 171 m 범위로 달라지는데(5~95 백분위) 비행 고도 정규화를 적용하지 않았습니다. 이 산출물은 측점이 한 수평면 위에 있다고 가정하므로, 지형을 따라 난 비행에서는 고도 변화가 이상의 모양에 섞여 들어갑니다. 5-1 비행 고도 정규화를 먼저 적용하는 것을 권장합니다.",
+  "n_outside_boundary": 206
+ },
+ "profile": {
+  "line_id": 19,
+  "n_points": 9069,
+  "change_p2p_nt": 17.20156786581356,
+  "change_std_nt": 4.570977404524654
+ },
+ "figures_failed": [],
+ "boreholes_drawn": false
 }
