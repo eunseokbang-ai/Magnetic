@@ -112,6 +112,8 @@ def build_styles() -> dict:
         "toc1": ParagraphStyle("toc1", parent=base, fontName=KR_BOLD, fontSize=10,
                                leading=17, spaceBefore=3),
         "toc2": ParagraphStyle("toc2", parent=base, fontSize=9, leading=14, leftIndent=13),
+        "toc3": ParagraphStyle("toc3", parent=base, fontSize=8.3, leading=12.5, leftIndent=28,
+                               textColor=colors.HexColor("#444444")),
     }
 
 
@@ -277,11 +279,11 @@ class ManualDoc(BaseDocTemplate):
         if not isinstance(flowable, Paragraph):
             return
         style = flowable.style.name
-        if style in ("h1", "h2"):
+        if style in ("h1", "h2", "h3"):
             text = re.sub(r"<[^>]+>", "", flowable.getPlainText())
             if text.strip() == "목차":  # the contents page is not its own entry
                 return
-            level = 0 if style == "h1" else 1
+            level = {"h1": 0, "h2": 1, "h3": 2}[style]
             self.notify("TOCEntry", (level, text, self.page))
 
 
@@ -460,7 +462,7 @@ def build() -> Path:
 
     # table of contents
     toc = TableOfContents()
-    toc.levelStyles = [styles["toc1"], styles["toc2"]]
+    toc.levelStyles = [styles["toc1"], styles["toc2"], styles["toc3"]]
     story.append(Paragraph("목차", styles["h1"]))
     story.append(Spacer(1, 4))
     story.append(toc)

@@ -663,7 +663,7 @@ def fetch_observatory_day_text(
 
 
 # The observatory a survey in Korea uses when it has no base of its own -
-# see the comparison in docs/TECHNICAL_MANUAL.md 3.7.0 (Cheongyang alone
+# see the comparison in docs/TECHNICAL_MANUAL.md 3.7.2 (Cheongyang alone
 # against blends with observatories 560 km and more away).
 CHEONGYANG_IAGA_CODE = "CYG"
 
