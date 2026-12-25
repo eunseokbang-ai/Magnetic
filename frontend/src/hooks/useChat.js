@@ -27,5 +27,12 @@ export default function useChat({ ensureProject }) {
     }
   };
 
-  return { chatMessages, chatSending, chatError, handleSendChatMessage };
+  // Another survey is on screen: the conversation was about the one before
+  // it, and its history would be sent along with the next question.
+  const resetChat = () => {
+    setChatMessages([]);
+    setChatError(null);
+  };
+
+  return { chatMessages, chatSending, chatError, handleSendChatMessage, resetChat };
 }

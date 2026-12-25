@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 const sectionStyle = { border: "1px solid #e6dac0", borderRadius: 8, marginBottom: 10, background: "white" };
 const bodyStyle = { padding: "10px 12px", display: "flex", flexDirection: "column", gap: 8, fontSize: 12 };
 const inputStyle = { width: "100%", padding: "4px 6px", fontSize: 12, borderRadius: 4, border: "1px solid #ddd0b2" };
@@ -26,6 +28,20 @@ function Field({ label, children }) {
 
 export default function TargetDetectionPanel({ ready, params, setParams, onRun, running, result, error, showTargets, setShowTargets, projectId, exportTargetsCsv, exportTargetsShapefile }) {
   const update = (key, val) => setParams((p) => ({ ...p, [key]: val }));
+  // A failed export used to fail without a word (the promise was dropped).
+  const [exportError, setExportError] = useState(null);
+  const [exporting, setExporting] = useState(false);
+  const runExport = async (exportFn, filename) => {
+    try {
+      setExportError(null);
+      setExporting(true);
+      await exportFn(projectId, filename);
+    } catch (e) {
+      setExportError(`내보내기 실패: ${e.message || String(e)}`);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div style={sectionStyle}>
@@ -88,18 +104,21 @@ export default function TargetDetectionPanel({ ready, params, setParams, onRun, 
               <div style={{ display: "flex", gap: 6 }}>
                 <button
                   style={{ ...buttonStyle, background: "white", color: "#4a3d28", border: "1px solid #ddd0b2", flex: 1 }}
-                  onClick={() => exportTargetsCsv(projectId, "targets.csv")}
+                  disabled={exporting}
+                  onClick={() => runExport(exportTargetsCsv, "targets.csv")}
                 >
                   CSV로 내보내기
                 </button>
                 <button
                   style={{ ...buttonStyle, background: "white", color: "#4a3d28", border: "1px solid #ddd0b2", flex: 1 }}
-                  onClick={() => exportTargetsShapefile(projectId, "targets_shapefile.zip")}
+                  disabled={exporting}
+                  onClick={() => runExport(exportTargetsShapefile, "targets_shapefile.zip")}
                 >
                   Shapefile로 내보내기
                 </button>
               </div>
             )}
+            {exportError && <div data-testid="target-export-error" style={{ color: "#dc2626", marginTop: 4 }}>{exportError}</div>}
             {result.targets.length > 0 && (
               <div style={{ maxHeight: 220, overflowY: "auto", border: "1px solid #f3ecd9", borderRadius: 4 }}>
                 <table style={tableStyle}>

@@ -55,7 +55,9 @@ export default function useInversion(app) {
     try {
       setInversionError(null);
       setDemUploading(true);
-      const resp = await api.uploadDem(projectId, file);
+      // a DEM chosen before any drone file: there is no project yet
+      const id = await ensureProject();
+      const resp = await api.uploadDem(id, file);
       setDemStatus(resp);
     } catch (e) {
       setInversionError(e.message || String(e));

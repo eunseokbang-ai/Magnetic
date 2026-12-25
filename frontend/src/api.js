@@ -1,3 +1,5 @@
+import { errorDetailText } from "./lib/apiErrors";
+
 const BASE = "/api";
 
 // How many state-changing requests are in flight. The progress bar
@@ -33,17 +35,8 @@ async function requestInner(path, { untracked: _untracked, ...options }) {
   if (!res.ok) {
     let detail = res.statusText;
     try {
-      const data = await res.json();
-      if (typeof data.detail === "string") {
-        detail = data.detail;
-      } else if (Array.isArray(data.detail)) {
-        // FastAPI/Pydantic validation errors: [{loc, msg, type}, ...]
-        detail = data.detail.map((d) => d.msg || JSON.stringify(d)).join("; ");
-      } else if (data.detail) {
-        detail = JSON.stringify(data.detail);
-      } else {
-        detail = JSON.stringify(data);
-      }
+      // a validation failure names the field that is wrong (lib/apiErrors.js)
+      detail = errorDetailText(await res.json(), res.statusText);
     } catch {
       // ignore, keep statusText
     }
@@ -76,13 +69,7 @@ function uploadWithProgress(path, form, onProgress) {
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve(data);
       } else {
-        let detail = xhr.statusText;
-        if (data) {
-          if (typeof data.detail === "string") detail = data.detail;
-          else if (Array.isArray(data.detail)) detail = data.detail.map((d) => d.msg || JSON.stringify(d)).join("; ");
-          else if (data.detail) detail = JSON.stringify(data.detail);
-        }
-        reject(new Error(detail));
+        reject(new Error(data && data.detail ? errorDetailText(data, xhr.statusText) : xhr.statusText));
       }
     };
     xhr.onerror = () => reject(new Error("네트워크 오류로 업로드에 실패했습니다."));
@@ -507,9 +494,12 @@ export function getInversionSlice3D(projectId, req) {
   return request(`/projects/${projectId}/inversion/slice_3d`, { method: "POST", body: JSON.stringify(req) });
 }
 
-async function requestBlob(path, options = {}) {
-  // exports recompute the grid, so they count as work in progress too
-  const tracked = options.method && options.method !== "GET";
+async function requestBlob(path, { track, ...options } = {}) {
+  // exports recompute the grid, so they count as work in progress too.
+  // A plain GET download does not - unless it says so (`track`): the
+  // report with figures draws six maps and saving a project writes the
+  // whole of it, and both ran with no progress bar or cancel button.
+  const tracked = track ?? (options.method && options.method !== "GET");
   if (tracked) setBusy(+1);
   try {
     return await requestBlobInner(path, options);
@@ -526,8 +516,7 @@ async function requestBlobInner(path, options) {
   if (!res.ok) {
     let detail = res.statusText;
     try {
-      const data = await res.json();
-      detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail ?? data);
+      detail = errorDetailText(await res.json(), res.statusText);
     } catch {
       // ignore, keep statusText
     }
@@ -662,7 +651,7 @@ export function importInversionResult(projectId, file) {
 }
 
 export async function saveProject(projectId, filename) {
-  const blob = await requestBlob(`/projects/${projectId}/save`);
+  const blob = await requestBlob(`/projects/${projectId}/save`, { track: true });
   downloadBlob(blob, filename);
 }
 
@@ -674,7 +663,7 @@ export async function exportReport(projectId, filename) {
 // The same report with its figures: "docx", "html" (prints to PDF from the
 // browser) or "pdf" (the figures with a summary page).
 export async function exportReportDocument(projectId, format, filename) {
-  const blob = await requestBlob(`/projects/${projectId}/report/${format}`);
+  const blob = await requestBlob(`/projects/${projectId}/report/${format}`, { track: true });
   downloadBlob(blob, filename);
 }
 

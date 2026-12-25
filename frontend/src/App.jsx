@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import * as api from "./api";
+import { DEFAULT_PARAMS } from "./appDefaults";
 import JobProgress from "./components/JobProgress";
 import useChat from "./hooks/useChat";
 import useOfflineTiles from "./hooks/useOfflineTiles";
@@ -103,6 +104,7 @@ export default function App() {
     resetProcessingEdits();
     resetInterpretation();
     resetStructureRemoval();
+    resetChat();                         // the assistant's conversation was about the survey before
     setBaseTimeseries(null);
     setHoverPoint(null);
     setReprocessNotice(null);
@@ -120,7 +122,7 @@ export default function App() {
   const { tileEstimate, tileDownloadResult, tileStatus, tileLoading, tileError, handleEstimateTiles, handleDownloadTiles, handleRefreshTileStatus } =
     useOfflineTiles();
 
-  const { chatMessages, chatSending, chatError, handleSendChatMessage } = useChat({ ensureProject });
+  const { chatMessages, chatSending, chatError, handleSendChatMessage, resetChat } = useChat({ ensureProject });
 
   // Shared by "프로젝트 불러오기" and by restoring an autosave: both hand
   // back the same payload and have to put the screen back into the same
@@ -139,7 +141,9 @@ export default function App() {
     // used: the server runs with that DEM whether the screen shows it or not.
     setDemStatus(resp.dem_status || null);
     setInversionParams((p) => ({ ...p, dem_geoid_offset_m: resp.dem_geoid_offset_m ?? 0 }));
-    if (resp.params) setProcessParams(resp.params);
+    // the project's own processing settings - or the defaults when it has
+    // none yet, not the settings of the project that was open before it
+    setProcessParams(resp.params || DEFAULT_PARAMS);
     if (resp.processed) {
       setProcessSummary(resp.process_summary);
       await refreshPoints(id, valueField);

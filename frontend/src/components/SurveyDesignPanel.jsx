@@ -1,5 +1,6 @@
 import { useState } from "react";
 import * as api from "../api";
+import { boundaryRingsBySize, formatArea } from "../geoMeasure";
 
 const bodyStyle = { display: "flex", flexDirection: "column", gap: 8, fontSize: 12, padding: "8px 0" };
 const inputStyle = { fontSize: 12, padding: "4px 6px", borderRadius: 6, border: "1px solid #ddd0b2", width: "100%", boxSizing: "border-box" };
@@ -37,6 +38,7 @@ export default function SurveyDesignPanel({ mapBounds, boundaryPolygon, onPrevie
   const [advice, setAdvice] = useState(null);
 
   const [areaSource, setAreaSource] = useState(boundaryPolygon ? "boundary" : "view");
+  const [blockIndex, setBlockIndex] = useState(0);
   const [spacing, setSpacing] = useState("");
   const [azimuth, setAzimuth] = useState("");
   const [endurance, setEndurance] = useState("25");
@@ -73,8 +75,13 @@ export default function SurveyDesignPanel({ mapBounds, boundaryPolygon, onPrevie
       setSpacing(String(resp.line_spacing_m));
     });
 
+  // The boundary of a survey flown in separate blocks is several rings; a
+  // flight plan is for one. They are offered largest first.
+  const boundaryBlocks = boundaryRingsBySize(boundaryPolygon);
+  const block = boundaryBlocks[Math.min(blockIndex, boundaryBlocks.length - 1)];
+
   const polygon = () => {
-    if (areaSource === "boundary" && boundaryPolygon?.length >= 3) return boundaryPolygon;
+    if (areaSource === "boundary" && block) return block.ring;
     if (!mapBounds) return null;
     const [s, w, n, e] = [mapBounds.getSouth(), mapBounds.getWest(), mapBounds.getNorth(), mapBounds.getEast()];
     return [[s, w], [s, e], [n, e], [n, w]];
@@ -157,11 +164,23 @@ export default function SurveyDesignPanel({ mapBounds, boundaryPolygon, onPrevie
         <span style={{ color: "#6b5c42" }}>조사 구역</span>
         <select style={inputStyle} value={areaSource} onChange={(e) => setAreaSource(e.target.value)}>
           <option value="view">지금 지도에 보이는 범위</option>
-          <option value="boundary" disabled={!(boundaryPolygon?.length >= 3)}>
-            이 프로젝트의 표시 경계{boundaryPolygon?.length >= 3 ? "" : " (없음)"}
+          <option value="boundary" disabled={boundaryBlocks.length === 0}>
+            이 프로젝트의 표시 경계{boundaryBlocks.length === 0 ? " (없음)" : boundaryBlocks.length > 1 ? ` (구역 ${boundaryBlocks.length}개 중 하나)` : ""}
           </option>
         </select>
       </label>
+      {areaSource === "boundary" && boundaryBlocks.length > 1 && (
+        <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          <span style={{ color: "#6b5c42" }}>계획할 구역 (표시 경계가 떨어진 구역 {boundaryBlocks.length}개로 되어 있습니다)</span>
+          <select data-testid="design-block" style={inputStyle} value={Math.min(blockIndex, boundaryBlocks.length - 1)} onChange={(e) => setBlockIndex(Number(e.target.value))}>
+            {boundaryBlocks.map((b, i) => (
+              <option key={i} value={i}>
+                구역 {i + 1} — {formatArea(b.area)}{i === 0 ? " (가장 넓음)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div style={gridStyle}>
         <NumberField label="측선 간격 (m)" value={spacing} onChange={setSpacing} placeholder="①에서 계산" />
         <NumberField label="측선 방위 (°, 비우면 긴 변 방향)" value={azimuth} onChange={setAzimuth} placeholder="자동" />

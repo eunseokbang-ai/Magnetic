@@ -71,3 +71,16 @@ export function circlePolygon(lat, lon, radiusM, nPoints = 16) {
   }
   return ring;
 }
+
+// The display boundary as the server stores it is one ring of [lat, lon]
+// (a single survey block) or a list of rings (blocks flown apart). The
+// rings of either, largest first - for the parts of the screen that work
+// on one polygon at a time (the survey design helper).
+export function boundaryRingsBySize(polygon) {
+  if (!Array.isArray(polygon) || polygon.length === 0) return [];
+  const rings = Array.isArray(polygon[0]?.[0]) ? polygon : [polygon];
+  return rings
+    .filter((ring) => Array.isArray(ring) && ring.length >= 3)
+    .map((ring) => ({ ring, area: polygonArea(ring.map(([lat, lng]) => ({ lat, lng }))) }))
+    .sort((a, b) => b.area - a.area);
+}
